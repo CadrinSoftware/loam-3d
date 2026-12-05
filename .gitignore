@@ -1,0 +1,5 @@
+.netlify/
+Loam3D.exe
+node_modules/
+.DS_Store
+Thumbs.db

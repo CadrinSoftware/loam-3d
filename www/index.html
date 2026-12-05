@@ -1,0 +1,838 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="LOAM 3D" />
+  <meta name="theme-color" content="#0d1018" />
+  <title>LOAM 3D — Mobile 3D Studio</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg" />
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body class="ui-compact">
+  <canvas id="viewport"></canvas>
+
+  <!-- Optional Reference Image Tracing Overlay (pointer-events: none, controlled inside Parts tab) -->
+  <div id="refOverlay" class="ref-overlay hidden" aria-hidden="true">
+    <img id="refOverlayImg" alt="" />
+  </div>
+
+  <!-- Drag-to-Select Marquee Box -->
+  <div id="marqueeBox" class="marquee-box hidden"></div>
+
+  <!-- Top Bar — Smoked Quartz Zero: bare left, Liquid Glass 4-mode lens center, 2 orbs right -->
+  <header class="topbar">
+    <div class="topbar-left">
+      <button id="brandStatsBtn" class="brand" title="Tap to show or hide engine stats" aria-label="LOAM — Toggle Engine Stats">LOAM</button>
+      <select id="presetSelect" class="preset-select" aria-label="Project">
+        <option value="mascot">Character</option>
+        <option value="mug">Coffee Mug</option>
+        <option value="sword">Broadsword</option>
+        <option value="stand">Phone Stand</option>
+        <option value="keytag">5-Min Key Tag</option>
+        <option value="blank">Blank Start</option>
+      </select>
+      <button id="undoBtn" class="icon-btn bare-btn" title="Undo (Ctrl+Z)" aria-label="Undo">
+        <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8H13a4 4 0 1 1 0 8H9"/><path d="M8 5L5 8l3 3"/></svg>
+      </button>
+      <button id="redoBtn" class="icon-btn bare-btn" title="Redo (Ctrl+Shift+Z)" aria-label="Redo">
+        <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 8H7a4 4 0 1 0 0 8h4"/><path d="M12 5l3 3-3 3"/></svg>
+      </button>
+    </div>
+
+    <!-- 4-Workspace Liquid Glass Lens (Compact Mode) -->
+    <nav id="workspaceBar" class="ws-lens" aria-label="Workspaces">
+      <button type="button" class="ws-btn active" data-ws="scene">Scene</button>
+      <button type="button" class="ws-btn" data-ws="poly">Poly</button>
+      <button type="button" class="ws-btn" data-ws="sculpt">Sculpt</button>
+      <button type="button" class="ws-btn" data-ws="draw">Draw</button>
+    </nav>
+
+    <div class="topbar-right">
+      <button id="settingsBtn" class="orb-btn" title="Studio Settings &amp; View" aria-label="Settings" aria-expanded="false">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      </button>
+      <button id="exportOpenBtn" class="orb-btn orb-export" title="Save &amp; Export 3D Model" aria-label="Save &amp; Export">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M7.5 7.5L12 3l4.5 4.5"/><path d="M5 14.5v4A2.5 2.5 0 0 0 7.5 21h9a2.5 2.5 0 0 0 2.5-2.5v-4"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- Liquid Glass Settings Popover (Dock Layout, Theme, Tool Labels, Shading & Guide) -->
+  <div id="settingsPopover" class="settings-popover hidden" aria-label="Studio Settings">
+    <div class="set-row">
+      <span class="set-lbl">Layout</span>
+      <div class="set-seg" id="dockModeSeg">
+        <button type="button" class="set-opt active" data-dockmode="compact">4-Mode</button>
+        <button type="button" class="set-opt" data-dockmode="classic">Classic Dock</button>
+      </div>
+    </div>
+    <div class="set-row">
+      <span class="set-lbl">Glass</span>
+      <div class="set-seg" id="uiThemeSeg">
+        <button type="button" class="set-opt active" data-uitheme="dark">Quartz</button>
+        <button type="button" class="set-opt" data-uitheme="light">Mist</button>
+      </div>
+    </div>
+    <div class="set-row">
+      <span class="set-lbl">Rail</span>
+      <div class="set-seg" id="uiLabelsSeg">
+        <button type="button" class="set-opt active" data-uilabels="0">Icons</button>
+        <button type="button" class="set-opt" data-uilabels="1">Labels</button>
+      </div>
+    </div>
+    <div class="set-div"></div>
+    <div class="set-actions">
+      <button id="shadeBtn" type="button" class="set-action-btn" title="Switch View Look">View: Color</button>
+      <button id="helpBtn" type="button" class="set-action-btn" title="Quick Guide">Quick Guide</button>
+    </div>
+  </div>
+
+  <!-- Glanceable Selected-Part Pill, Action Hint & Optional 5-Min Guide -->
+  <div class="hud-left">
+    <div id="telemetry" class="telemetry hidden">Starting engine...</div>
+    <button id="selectionChip" class="selection-chip" title="Tap to open Style for this part">
+      <span id="selChipDot" class="sel-dot"></span>
+      <span id="selChipName" class="sel-name">Tap a part</span>
+      <span id="selChipDims" class="sel-dims"></span>
+    </button>
+    <div id="modeBanner" class="mode-banner">Drag to spin · 2 fingers to zoom</div>
+    <div id="lowPolyBanner" class="preview-banner hidden">
+      <span id="lowPolyBannerText">Low-Poly Preview</span>
+      <button id="exitLowPolyBtn" class="mini-btn">Done</button>
+    </div>
+    <div id="guideBanner" class="guide-banner hidden">
+      <div class="guide-banner-top">
+        <span id="guideStepBadge" class="guide-badge">Step 1/4</span>
+        <button id="guideCloseBtn" class="guide-x" aria-label="Close Guide">✕</button>
+      </div>
+      <div id="guideStepText" class="guide-step-text"></div>
+    </div>
+  </div>
+
+  <!-- Interactive 3D View Cube + Cross-Section Cutaway -->
+  <div class="view-bar" aria-label="Camera Orientation">
+    <canvas id="viewCube" class="view-cube" width="132" height="132" title="Tap a face or corner to snap view · Drag to orbit · Double-tap to reset" aria-label="3D View Cube"></canvas>
+    <button id="sliceToggleBtn" class="view-btn slice-btn" title="Cross-Section Cutaway View">Slice</button>
+  </div>
+
+  <!-- Floating Cross-Section Height Control (Only shown when Slice is active) -->
+  <div id="slicePanel" class="slice-panel hidden" aria-label="Cross-Section Cutaway Height">
+    <span id="sliceVal" class="slice-val">40 mm</span>
+    <input id="sliceSlider" type="range" min="0" max="2.6" step="0.01" value="0.8" aria-label="Slice height" />
+  </div>
+
+  <!-- Floating Quick Actions (Always 1-Tap Copy, Delete, Carve/Join & Edit Shape) -->
+  <div id="quickActions" class="fab-actions" aria-label="Selected Part Actions">
+    <button id="dupBtn" class="fab-sec" title="Copy Selected (Shift+D)">
+      <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="7" width="9" height="9" rx="2"/><path d="M13 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/></svg>
+      <span>Copy</span>
+    </button>
+    <button id="delBtn" class="fab-sec danger" title="Delete Selected (Del)">
+      <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h12M8 6V4.5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1V6"/><path d="M6.5 6l.7 9.5a1.5 1.5 0 0 0 1.5 1.5h2.6a1.5 1.5 0 0 0 1.5-1.5L13.5 6"/></svg>
+      <span>Delete</span>
+    </button>
+    <button id="quickOpBtn" class="fab-sec" title="Toggle Solid or Carve">Carve</button>
+    <button id="quickEditBtn" class="fab-sec accent-sec hidden" title="Edit 2D Sketch">Edit</button>
+  </div>
+
+  <!-- Floating + Add Shape Button -->
+  <button id="addOpenBtn" class="fab-add" title="Add a New Shape">
+    <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M10 4v12M4 10h12"/></svg>
+    <span>Add</span>
+  </button>
+
+  <!-- Select Mode Context Strip -->
+  <div id="selectBar" class="context-bar hidden">
+    <span id="selectCountLabel" class="ctx-label">1 selected</span>
+    <div class="ctx-divider"></div>
+    <button id="selectAllBtn" class="ctx-btn">All</button>
+    <button id="selectAddToggle" class="ctx-btn">Keep +</button>
+    <button id="selectClearBtn" class="ctx-btn">Clear</button>
+  </div>
+
+  <!-- Transform Context Strip (Move / Size / Turn) -->
+  <div id="contextBar" class="context-bar hidden">
+    <div class="axis-group" id="axisGroup">
+      <button class="ctx-btn active" data-axis="free">Free</button>
+      <button class="ctx-btn axis-x" data-axis="x">X</button>
+      <button class="ctx-btn axis-y" data-axis="y">Y</button>
+      <button class="ctx-btn axis-z" data-axis="z">Z</button>
+    </div>
+    <div class="ctx-divider"></div>
+    <button id="snapBtn" class="ctx-btn active" title="Magnetic alignment guides &amp; clean angle snap">Snap</button>
+    <button id="floorBtn" class="ctx-btn">Floor</button>
+  </div>
+
+  <!-- Live Tappable Coordinate & Smart-Guide Pill -->
+  <button id="dragReadout" class="drag-readout" type="button" title="Tap to type exact X, Y, Z coordinates"></button>
+  <div id="coordPopover" class="coord-popover hidden" aria-label="Exact Position in Millimeters">
+    <label class="coord-field coord-x"><span>X</span><input id="posX" type="number" inputmode="decimal" step="1" aria-label="X position in mm" /></label>
+    <label class="coord-field coord-y"><span>Y</span><input id="posY" type="number" inputmode="decimal" step="1" aria-label="Y position in mm" /></label>
+    <label class="coord-field coord-z"><span>Z</span><input id="posZ" type="number" inputmode="decimal" step="1" aria-label="Z position in mm" /></label>
+    <button id="coordZeroXZBtn" class="coord-btn" type="button" title="Center X &amp; Z to 0">0,0</button>
+    <button id="coordDoneBtn" class="coord-btn coord-done" type="button" aria-label="Close coordinates">✓</button>
+  </div>
+
+  <!-- Draw Tube Context Strip -->
+  <div id="tubeBar" class="context-bar hidden">
+    <button id="tubePlaneBtn" class="ctx-btn active" title="Tap to switch Flat plane (View/On Face/Front/Side/Top) or Surface">Flat: View</button>
+    <div class="ctx-divider"></div>
+    <label class="inline-slider">
+      <span id="tubeThickVal">10mm</span>
+      <input id="tubeRadiusSlider" type="range" min="0.03" max="0.24" step="0.01" value="0.10" aria-label="Stroke thickness" />
+    </label>
+    <button id="tubeTaperBtn" class="ctx-btn" title="Smoothly pointed ends for horns, eyebrows, hair &amp; ridges">Pointed</button>
+    <button id="tubeMirrorBtn" class="ctx-btn">Mirror</button>
+    <button id="tubeCutBtn" class="ctx-btn">Carve</button>
+  </div>
+
+  <!-- Direct 3D Path Point Edit Strip (shown only when editing a drawn tube's control points!) -->
+  <div id="pathBar" class="context-bar hidden">
+    <span id="pathPointLabel" class="ctx-label">Drag any gold bead</span>
+    <div class="ctx-divider"></div>
+    <button id="pathAddPtBtn" class="ctx-btn" title="Insert control point">+ Point</button>
+    <button id="pathDelPtBtn" class="ctx-btn" title="Remove selected point">− Point</button>
+    <button id="pathDoneBtn" class="ctx-btn active">Done</button>
+  </div>
+
+  <!-- Optional Subtle Merge Chip (only shown when multi-part model can be fused, or + Clay when blank) -->
+  <div id="sculptBakeBanner" class="sculpt-bake-banner hidden" aria-label="Sculpt Clay Actions">
+    <button id="bakeAllBtn" type="button" class="ctx-btn">Merge All → Clay</button>
+    <button id="newClayBallBtn" type="button" class="ctx-btn active">+ Clay Ball</button>
+  </div>
+
+  <!-- 1-Tap Sculpt Texture / Alpha Brush Picker Popover -->
+  <div id="sculptAlphaPopover" class="alpha-popover hidden" aria-label="Texture Brushes">
+    <div class="alpha-head">
+      <div class="alpha-seg">
+        <button id="alphaModeDrag" type="button" class="ctx-btn active" title="Continuous textured brush stroke">Drag</button>
+        <button id="alphaModeStamp" type="button" class="ctx-btn" title="Tap at the selected Size. Drag from the center to set a smaller radius and rotate the stamp.">Stamp</button>
+      </div>
+      <button id="alphaInvertBtn" type="button" class="ctx-btn" title="Flip raised vs indented">Invert</button>
+      <button id="alphaUploadBtn" type="button" class="ctx-btn alpha-upload-btn" title="Turn any PNG or JPG into a sculpt brush">+ Image</button>
+      <input id="alphaFileInput" type="file" accept="image/*" class="hidden" />
+      <button id="alphaCloseBtn" type="button" class="mini-btn alpha-close" aria-label="Close">✕</button>
+    </div>
+    <div id="alphaGrid" class="alpha-grid"></div>
+  </div>
+
+  <!-- Real-Time Volumetric Clay Sculpt Context Bar (2 compact rows above dock) -->
+  <div id="sculptBar" class="sculpt-bar hidden" aria-label="Sculpt Brushes">
+    <div class="sculpt-row sculpt-brushes" id="sculptBrushGroup">
+      <button type="button" class="ctx-btn active" data-brush="build">Build</button>
+      <button type="button" class="ctx-btn" data-brush="carve">Carve</button>
+      <button type="button" class="ctx-btn" data-brush="smooth">Smooth</button>
+      <button type="button" class="ctx-btn" data-brush="grab">Grab</button>
+      <button type="button" class="ctx-btn" data-brush="flatten">Flat</button>
+      <button type="button" class="ctx-btn" data-brush="crease">Crease</button>
+      <div class="ctx-divider"></div>
+      <button id="sculptSymBtn" type="button" class="ctx-btn active" title="Mirror X Symmetry">Sym</button>
+    </div>
+    <div class="sculpt-row sculpt-params">
+      <label class="inline-slider sculpt-sl">
+        <span>Size</span>
+        <input id="sculptSizeSlider" type="range" min="0.06" max="0.52" step="0.01" value="0.18" aria-label="Brush size" />
+        <strong id="sculptSizeVal">9mm</strong>
+      </label>
+      <label class="inline-slider sculpt-sl">
+        <span>Power</span>
+        <input id="sculptPowerSlider" type="range" min="0.05" max="1.0" step="0.05" value="0.50" aria-label="Brush strength" />
+        <strong id="sculptPowerVal">50%</strong>
+      </label>
+      <button id="sculptAlphaBtn" type="button" class="ctx-btn sculpt-alpha-btn" title="Brush texture / custom image alpha">Tex</button>
+      <button id="sculptHiResBtn" type="button" class="ctx-btn sculpt-hires" title="Upgrade clay grid from 96³ to 128³">96³</button>
+    </div>
+  </div>
+
+  <!-- Optional Poly Convert / New Poly Cube Banner (shown in Poly mode when active part isn't a polygon cage yet) -->
+  <div id="polyConvertBanner" class="sculpt-bake-banner hidden" aria-label="Blocky Poly Actions">
+    <button id="polyConvertBtn" type="button" class="ctx-btn active">Convert → Poly</button>
+    <button id="newPolyCubeBtn" type="button" class="ctx-btn">+ Poly Cube</button>
+  </div>
+
+  <!-- Left-Edge Floating Liquid Glass Icon Rail (High-Contrast Slim Glass Capsule) -->
+  <div id="polyLeftRail" class="poly-left-rail hidden" aria-label="Poly Edit Tools">
+    <div id="polyRailSelGroup" class="rail-seg" aria-label="Element Mode">
+      <button type="button" class="rail-mini" data-polymode="vert" data-label="Vertex (1)" title="Select Vertices (1)" aria-label="Select Vertices">
+        <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4.5 15.5V7.5a2 2 0 0 1 2-2h8" opacity="0.55"/><circle cx="7.5" cy="7.5" r="3.4" fill="currentColor" stroke="none"/></svg>
+        <span class="rail-lbl">Vert</span>
+      </button>
+      <button type="button" class="rail-mini" data-polymode="edge" data-label="Edge (2)" title="Select Edges (2)" aria-label="Select Edges">
+        <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="5" y1="15" x2="15" y2="5"/><circle cx="5" cy="15" r="2.3" fill="currentColor" stroke="none"/><circle cx="15" cy="5" r="2.3" fill="currentColor" stroke="none"/></svg>
+        <span class="rail-lbl">Edge</span>
+      </button>
+      <button type="button" class="rail-mini active" data-polymode="face" data-label="Face (3)" title="Select Faces (3)" aria-label="Select Faces">
+        <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="4" y="4" width="12" height="12" rx="2.2" fill="currentColor" fill-opacity="0.28"/></svg>
+        <span class="rail-lbl">Face</span>
+      </button>
+    </div>
+    <div class="rail-div"></div>
+    <button type="button" class="rail-chord rail-chord-e" data-polychord="extrude" data-label="Extrude (E)" title="Hold or Tap: Extrude Face (E)" aria-label="Extrude">
+      <svg viewBox="0 0 22 22" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 15.5l6.5 3.3 6.5-3.3-6.5-3.3z" opacity="0.62"/><path d="M11 13.5V4"/><path d="M7.3 7.6L11 3.9l3.7 3.7"/></svg>
+      <span class="rail-lbl">Extrude</span>
+    </button>
+    <button type="button" class="rail-chord" data-polychord="move" data-label="Move (G)" title="Hold or Tap: Move (G)" aria-label="Move">
+      <svg viewBox="0 0 22 22" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 3.5v15M3.5 11h15"/><path d="M8.3 6.2L11 3.5l2.7 2.7M8.3 15.8L11 18.5l2.7-2.7M6.2 8.3L3.5 11l2.7 2.7M15.8 8.3L18.5 11l-2.7 2.7"/></svg>
+      <span class="rail-lbl">Move</span>
+    </button>
+    <button type="button" class="rail-chord" data-polychord="scale" data-label="Scale (S)" title="Hold or Tap: Scale (S)" aria-label="Scale">
+      <svg viewBox="0 0 22 22" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 4.5h4.5V9M9 17.5H4.5V13M17.5 4.5l-5.2 5.2M4.5 17.5l5.2-5.2"/></svg>
+      <span class="rail-lbl">Scale</span>
+    </button>
+    <button type="button" class="rail-chord" data-polychord="rotate" data-label="Rotate (R)" title="Hold or Tap: Rotate (R)" aria-label="Rotate">
+      <svg viewBox="0 0 22 22" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 11a7 7 0 1 1-2.1-5"/><path d="M18 3.8v4h-4"/></svg>
+      <span class="rail-lbl">Rotate</span>
+    </button>
+    <div class="rail-div"></div>
+    <button id="polyRailMultiBtn" type="button" class="rail-chord rail-multi" data-label="Multi-Select (+)" title="Hold or Tap: Multi-Select (+)" aria-label="Multi-Select">
+      <svg viewBox="0 0 22 22" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3.8" y="8" width="9.5" height="9.5" rx="2.2"/><path d="M8.8 8V5.8a2 2 0 0 1 2-2h5.2a2 2 0 0 1 2 2V11a2 2 0 0 1-2 2h-2.2" opacity="0.65"/><path d="M8.5 10.6v4.3M6.4 12.75h4.3"/></svg>
+      <span class="rail-lbl">Multi</span>
+    </button>
+  </div>
+
+  <!-- Fleeting Liquid Glass Whisper Label beside hovered/pressed Left-Edge Icon -->
+  <div id="railWhisper" class="rail-whisper hidden" aria-hidden="true"></div>
+
+  <!-- Live Modal Operation HUD (Full-Screen Drag Readout + Axis Lock + Micro-Nudge) -->
+  <div id="polyModalHud" class="poly-modal-hud hidden" aria-label="Active Poly Operation">
+    <span id="polyModalLabel" class="poly-modal-lbl">Extrude · drag anywhere</span>
+    <div id="polyModalAxisGroup" class="poly-axis-seg">
+      <button type="button" class="ctx-btn active" data-paxis="free">Free</button>
+      <button type="button" class="ctx-btn axis-x" data-paxis="x">X</button>
+      <button type="button" class="ctx-btn axis-y" data-paxis="y">Y</button>
+      <button type="button" class="ctx-btn axis-z" data-paxis="z">Z</button>
+    </div>
+    <div class="poly-nudge-seg">
+      <button id="polyNudgeMinus" type="button" class="ctx-btn" title="Decrease slightly">−</button>
+      <button id="polyNudgePlus" type="button" class="ctx-btn" title="Increase slightly">+</button>
+    </div>
+    <button id="polyModalDoneBtn" type="button" class="ctx-btn active" title="Confirm (Enter)">✓</button>
+  </div>
+
+  <!-- Smoked Quartz Zero Poly Resting Droplets (Bottom-Right: Smooth · Sym · More) -->
+  <div id="polyBar" class="poly-droplets hidden" aria-label="Poly Controls">
+    <button id="polySubdBtn" type="button" class="lg-drop poly-subd-btn" title="Live Catmull-Clark Smooth Surface (0–3)">Smooth 0</button>
+    <button id="polySymBtn" type="button" class="lg-drop" title="Mirror X symmetry editing">Sym</button>
+    <button id="polyMoreBtn" type="button" class="lg-drop lg-orb-more" title="More Poly Operations (Inset, Bevel, Loop, Subdiv, Connect, Delete)" aria-label="More Poly Operations" aria-expanded="false">
+      <svg viewBox="0 0 20 20" width="16" height="16" fill="currentColor"><circle cx="4.5" cy="10" r="1.4"/><circle cx="10" cy="10" r="1.4"/><circle cx="15.5" cy="10" r="1.4"/></svg>
+    </button>
+  </div>
+
+  <!-- On-Demand Poly Operations Liquid Glass Popover (Opens above ⋯ and auto-closes on pick!) -->
+  <div id="polyMorePopover" class="poly-more-popover hidden" aria-label="Poly Topology Operations">
+    <div class="poly-pop-grid">
+      <button id="polyExtrudeBtn" type="button" class="pop-op-btn" title="Modal Extrude (E)">
+        <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14l6 3 6-3-6-3z" opacity="0.5"/><path d="M10 12.5V4"/><path d="M7 7l3-3 3 3"/></svg>
+        <span>Extrude</span>
+      </button>
+      <button id="polyInsetBtn" type="button" class="pop-op-btn" title="Modal Inset (I)">
+        <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.65"><rect x="3" y="3" width="14" height="14" rx="2" opacity="0.45"/><rect x="6.5" y="6.5" width="7" height="7" rx="1"/></svg>
+        <span>Inset</span>
+      </button>
+      <button id="polyBevelBtn" type="button" class="pop-op-btn" title="Modal Bevel (B)">
+        <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round"><path d="M4 16V9l5-5h7"/><path d="M4 13l9-9" opacity="0.55"/></svg>
+        <span>Bevel</span>
+      </button>
+      <button id="polyLoopBtn" type="button" class="pop-op-btn" title="Modal Loop Cut + Slide (Ctrl+R / K)">
+        <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"><rect x="3.5" y="4.5" width="13" height="11" rx="2" opacity="0.45"/><path d="M10 3v14" stroke-dasharray="2.5 2"/></svg>
+        <span>Loop Cut</span>
+      </button>
+      <button id="polySubdivBtn" type="button" class="pop-op-btn" title="Subdivide whole mesh uniformly into clean quads (W)">
+        <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3.5" y="3.5" width="13" height="13" rx="1.8"/><path d="M10 3.5v13M3.5 10h13"/></svg>
+        <span>Subdiv</span>
+      </button>
+      <button id="polyConnectBtn" type="button" class="pop-op-btn" title="Connect / Fill (F): split face between 2 verts or fill hole">
+        <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"><path d="M5 15L15 5"/><circle cx="5" cy="15" r="2.2" fill="currentColor" stroke="none"/><circle cx="15" cy="5" r="2.2" fill="currentColor" stroke="none"/></svg>
+        <span>Connect</span>
+      </button>
+      <button id="polyBridgeBtn" type="button" class="pop-op-btn" title="Bridge 2 selected faces">
+        <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round"><rect x="2.5" y="6" width="4" height="8" rx="1"/><rect x="13.5" y="6" width="4" height="8" rx="1"/><path d="M6.5 7.5h7M6.5 12.5h7" stroke-dasharray="2 1.8"/></svg>
+        <span>Bridge</span>
+      </button>
+      <button id="polyMergeBtn" type="button" class="pop-op-btn" title="Merge selected vertices (M)">
+        <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"><path d="M4 5l4.5 4.5M16 5l-4.5 4.5M4 15l4.5-4.5M16 15l-4.5-4.5"/><circle cx="10" cy="10" r="2.2" fill="currentColor" stroke="none"/></svg>
+        <span>Merge</span>
+      </button>
+      <button id="polyDelBtn" type="button" class="pop-op-btn pop-op-danger" title="Dissolve Edge/Vert or Delete Face (X / Del)">
+        <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"><path d="M5 6h10M8 6V4.5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1V6M6.5 6l.7 9a1.5 1.5 0 0 0 1.5 1.5h2.6a1.5 1.5 0 0 0 1.5-1.5l.7-9"/></svg>
+        <span>Del</span>
+      </button>
+      <button id="polyHoleBtn" type="button" class="pop-op-btn pop-op-danger hidden" title="Delete adjacent faces to open a hole (Shift+X)">
+        <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.65"><rect x="3.5" y="3.5" width="13" height="13" rx="2"/><rect x="7" y="7" width="6" height="6" rx="1" stroke-dasharray="2 1.5"/></svg>
+        <span>Hole</span>
+      </button>
+    </div>
+    <div class="poly-pop-foot">
+      <div id="polySelModeGroup" class="poly-seg-mini">
+        <button type="button" class="ctx-btn" data-polymode="vert">Vert</button>
+        <button type="button" class="ctx-btn" data-polymode="edge">Edge</button>
+        <button type="button" class="ctx-btn active" data-polymode="face">Face</button>
+      </div>
+      <button id="polyGizmoBtn" type="button" class="ctx-btn active" title="Switch 3D axis gizmo: Move / Size / Turn">Move</button>
+      <button id="polyMultiBtn" type="button" class="ctx-btn" title="Tap multiple elements">+Sel</button>
+    </div>
+  </div>
+
+  <!-- Compact Scene Workspace Mini-Bar (Only visible in Compact 4-Mode when Workspace = Scene) -->
+  <div id="sceneMiniBar" class="scene-mini-bar" aria-label="Scene Tools">
+    <button type="button" class="mini-tool-btn active" data-tool="orbit" title="Spin &amp; Look (1)">Look</button>
+    <button type="button" class="mini-tool-btn" data-tool="select" title="Box Multi-Select (2)">Select</button>
+    <button type="button" class="mini-tool-btn" data-tool="move" title="Move Part (3 / G)">Move</button>
+    <button type="button" class="mini-tool-btn" data-tool="scale" title="Resize Part (4 / S)">Size</button>
+    <button type="button" class="mini-tool-btn" data-tool="rotate" title="Rotate Part (5 / R)">Turn</button>
+    <div class="ctx-divider"></div>
+    <button id="sceneStyleBtn" type="button" class="mini-tool-btn" title="Style, Shape &amp; Parts">Style</button>
+  </div>
+
+  <!-- Collapsible Style / Shape / Parts Drawer -->
+  <section id="inspectorDrawer" class="drawer hidden">
+    <div class="drawer-header">
+      <div class="drawer-tabs">
+        <button id="tabProps" class="tab-btn active">Style</button>
+        <button id="tabShape" class="tab-btn">Shape</button>
+        <button id="tabParts" class="tab-btn">Parts <span id="partsCount" class="badge-count">0</span></button>
+      </div>
+      <div class="drawer-actions">
+        <button id="closeDrawerBtn" class="mini-btn" aria-label="Close">✕</button>
+      </div>
+    </div>
+
+    <!-- Style & Finish Tab (Compact — leaves >70% of viewport open!) -->
+    <div id="propsPanel" class="drawer-body">
+      <div id="propsEmpty" class="props-empty hidden">
+        Tap any shape in 3D or switch to <b>Parts</b> to edit its style and color.
+      </div>
+      <div id="propsContent">
+        <button id="editOutlineBtn" class="guide-cta-sec hidden">Edit outline</button>
+        <div class="prop-row">
+          <span class="prop-label">Mode</span>
+          <div class="seg-control">
+            <button class="seg-btn" data-op="add">Solid</button>
+            <button class="seg-btn" data-op="cut">Carve</button>
+            <button class="seg-btn" data-op="intersect">Trim</button>
+          </div>
+          <button id="mirrorToggle" class="toggle-btn">Mirror</button>
+          <button id="flatToggle" class="toggle-btn" title="Faceted flat shading for this part">Flat</button>
+        </div>
+
+        <div class="slider-grid">
+          <label class="slider-item">
+            <div class="slider-head"><span>Smooth Blend</span><strong id="blendVal">3 mm</strong></div>
+            <input id="blendSlider" type="range" min="0" max="0.45" step="0.01" value="0.06" />
+          </label>
+          <label class="slider-item">
+            <div class="slider-head"><span>Round Edges</span><strong id="roundVal">4 mm</strong></div>
+            <input id="roundSlider" type="range" min="0" max="0.40" step="0.01" value="0.08" />
+          </label>
+          <label class="slider-item slider-span2">
+            <div class="slider-head"><span>Surface Smooth (Post-Carve)</span><strong id="polishVal">Crisp</strong></div>
+            <input id="polishSlider" type="range" min="0" max="1" step="0.05" value="0" />
+          </label>
+          <label class="slider-item">
+            <div class="slider-head"><span>Gloss</span><strong id="shineVal">58%</strong></div>
+            <input id="shineSlider" type="range" min="5" max="94" step="1" value="58" />
+          </label>
+          <label class="slider-item">
+            <div class="slider-head"><span>Metal</span><strong id="metalVal">5%</strong></div>
+            <input id="metalSlider" type="range" min="0" max="100" step="2" value="5" />
+          </label>
+        </div>
+
+        <div class="prop-row color-row">
+          <span class="prop-label">Color</span>
+          <div id="swatches" class="swatches"></div>
+          <input id="customColor" type="color" class="color-picker" value="#D87344" aria-label="Custom Color" />
+        </div>
+      </div>
+    </div>
+
+    <!-- Shape, Size & Warp Tab (Exact mm + Taper / Bend / Twist / Hollow / Copies) -->
+    <div id="shapePanel" class="drawer-body hidden">
+      <div id="shapeEmpty" class="props-empty hidden">
+        Tap any shape in 3D to adjust exact size, warps, hollow shell, or copies.
+      </div>
+      <div id="shapeContent">
+        <div class="dim-row" aria-label="Exact Size in Millimeters">
+          <span class="prop-label">mm</span>
+          <label class="dim-field"><span>W</span><input id="dimW" type="number" inputmode="decimal" min="2" max="500" step="0.5" aria-label="Width in mm" /></label>
+          <label class="dim-field"><span>H</span><input id="dimH" type="number" inputmode="decimal" min="2" max="500" step="0.5" aria-label="Height in mm" /></label>
+          <label class="dim-field"><span>D</span><input id="dimD" type="number" inputmode="decimal" min="2" max="500" step="0.5" aria-label="Depth in mm" /></label>
+          <button id="dimLockBtn" class="toggle-btn dim-lock" title="Lock proportions" aria-label="Lock proportions">⇄</button>
+        </div>
+
+        <div class="slider-grid">
+          <label class="slider-item">
+            <div class="slider-head"><span>Taper</span><strong id="taperVal">0%</strong></div>
+            <input id="taperSlider" type="range" min="-0.75" max="0.75" step="0.05" value="0" />
+          </label>
+          <label class="slider-item">
+            <div class="slider-head">
+              <span>Bend</span>
+              <div class="repeat-head-right">
+                <button id="bendViewBtn" type="button" class="mini-pill-btn hidden" title="Re-aim bend direction to your current camera view">↻ View</button>
+                <strong id="bendVal">0°</strong>
+              </div>
+            </div>
+            <input id="bendSlider" type="range" min="-180" max="180" step="5" value="0" />
+          </label>
+          <label class="slider-item">
+            <div class="slider-head"><span>Twist</span><strong id="twistVal">0°</strong></div>
+            <input id="twistSlider" type="range" min="-360" max="360" step="10" value="0" />
+          </label>
+          <label class="slider-item">
+            <div class="slider-head"><span>Hollow Wall</span><strong id="hollowVal">Solid</strong></div>
+            <input id="hollowSlider" type="range" min="0" max="0.16" step="0.01" value="0" />
+          </label>
+          <label class="slider-item">
+            <div class="slider-head">
+              <span id="repeatLabel">Copies</span>
+              <div class="repeat-head-right">
+                <button id="repeatModeBtn" type="button" class="mini-pill-btn" title="Switch Ring vs Line pattern">Ring</button>
+                <strong id="repeatVal">1×</strong>
+              </div>
+            </div>
+            <input id="repeatSlider" type="range" min="1" max="12" step="1" value="1" />
+          </label>
+          <label id="repeatGapWrap" class="slider-item hidden">
+            <div class="slider-head"><span>Line Spacing</span><strong id="repeatGapVal">18 mm</strong></div>
+            <input id="repeatGapSlider" type="range" min="0.10" max="1.20" step="0.02" value="0.36" />
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <!-- Parts List Tab -->
+    <div id="partsPanel" class="drawer-body hidden">
+      <div class="ref-layer-box">
+        <div class="ref-layer-head">
+          <span id="refLayerLabel">Trace Photo</span>
+          <div class="ref-layer-btns">
+            <button id="refLoadBtn" type="button" class="mini-pill-btn">+ Photo</button>
+            <button id="refToggleBtn" type="button" class="mini-pill-btn hidden">Hide</button>
+            <button id="refClearBtn" type="button" class="mini-pill-btn hidden">Clear</button>
+          </div>
+          <input id="refImgInput" type="file" accept="image/*" class="hidden" />
+        </div>
+        <div id="refControls" class="ref-controls hidden">
+          <label class="ref-slider"><span>Opacity</span><input id="refOpacitySlider" type="range" min="10" max="75" step="5" value="35" /></label>
+          <label class="ref-slider"><span>Size</span><input id="refScaleSlider" type="range" min="40" max="150" step="5" value="85" /></label>
+        </div>
+      </div>
+      <div class="parts-hint">Tap to pick · ▲▼ carve order · ✎ rename · lock · hide</div>
+      <div id="partsList" class="parts-list"></div>
+    </div>
+  </section>
+
+  <!-- Add Shape / Reusable Parts Library Popover -->
+  <section id="addSheet" class="add-sheet hidden">
+    <div class="sheet-title add-sheet-head">
+      <div id="addTabGroup" class="seg-control add-tab-seg" aria-label="Add section">
+        <button type="button" class="seg-btn active" data-addtab="shapes">Shapes</button>
+        <button type="button" class="seg-btn" data-addtab="library">Library</button>
+      </div>
+      <div id="addOpGroup" class="seg-control add-op-seg" aria-label="Add mode">
+        <button type="button" class="seg-btn active" data-addmode="add">Solid</button>
+        <button type="button" class="seg-btn" data-addmode="cut">Carve</button>
+      </div>
+      <button id="saveToLibBtn" type="button" class="mini-btn hidden" title="Save selected part(s) for reuse">+ Save Part</button>
+      <button id="closeAddBtn" class="mini-btn" aria-label="Close">✕</button>
+    </div>
+    <div id="addGrid" class="add-grid">
+      <button class="add-card" data-add="sphere" data-op="add">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><ellipse cx="12" cy="12" rx="8" ry="3.2" opacity="0.45"/></svg>
+        <span>Ball</span>
+      </button>
+      <button class="add-card" data-add="roundbox" data-op="add">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4.5" y="4.5" width="15" height="15" rx="3.2"/></svg>
+        <span>Block</span>
+      </button>
+      <button class="add-card" data-add="cylinder" data-op="add">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8"><ellipse cx="12" cy="6.5" rx="6.5" ry="2.5"/><path d="M5.5 6.5v11c0 1.4 2.9 2.5 6.5 2.5s6.5-1.1 6.5-2.5v-11"/></svg>
+        <span>Cylinder</span>
+      </button>
+      <button class="add-card" data-add="capsule" data-op="add">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="7" y="3.5" width="10" height="17" rx="5"/></svg>
+        <span>Pill</span>
+      </button>
+      <button class="add-card" data-add="torus" data-op="add">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.4"/></svg>
+        <span>Ring</span>
+      </button>
+      <button class="add-card" data-add="cone" data-op="add">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 4L4.5 18.5h15z"/></svg>
+        <span>Cone</span>
+      </button>
+      <button class="add-card" data-add="hollowcup" data-op="add">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5.5 7h13l-1.3 11.5a2 2 0 0 1-2 1.5H8.8a2 2 0 0 1-2-1.5L5.5 7z"/><path d="M8.5 7v8.5h7V7" opacity="0.45"/></svg>
+        <span>Hollow</span>
+      </button>
+      <button class="add-card cut-card" data-add="cylinder" data-op="cut" data-forcecut="1">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="3 2"><circle cx="12" cy="12" r="7.5"/><path d="M8.5 12h7"/></svg>
+        <span>Carve Hole</span>
+      </button>
+      <button class="add-card outline-add" data-add="outline">
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 8l9-4 7 4-6 3v4l-10-4zM4 11v5l10 4 6-3v-5M14 15v5"/></svg>
+        <div class="wide-card-text"><span>Outline</span><small>Curves &amp; holes</small></div>
+      </button>
+      <button class="add-card outline-add" data-add="lathe">
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 3v18" stroke-dasharray="2.5 2.5" opacity="0.55"/><path d="M8 5h8c-.8 4-2 5-2 7s2.5 4 2 7H8c-.5-3 2-5 2-7s-1.2-3-2-7z"/></svg>
+        <div class="wide-card-text"><span>Spin</span><small>Vase, cup, wheel</small></div>
+      </button>
+      <button class="add-card outline-add" data-add="polymesh" data-op="add">
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3.5L4.5 7.8v8.4L12 20.5l7.5-4.3V7.8z"/><path d="M12 12v8.5M12 12l7.5-4.2M12 12L4.5 7.8" opacity="0.7"/></svg>
+        <div class="wide-card-text"><span>Poly Cube</span><small>Extrude, Bevel &amp; Sub-D</small></div>
+      </button>
+      <button class="add-card outline-add" data-add="clay" data-op="add">
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 4.5c4.2 0 7.5 3.1 7.5 7.3 0 4.3-3.4 7.7-7.5 7.7s-7.5-3.4-7.5-7.7c0-4.2 3.3-7.3 7.5-7.3z"/><path d="M8.5 11.2c1.2-1.8 3.6-2.4 5.5-1.5" opacity="0.55"/></svg>
+        <div class="wide-card-text"><span>Sculpt Clay</span><small>Freeform 3D clay</small></div>
+      </button>
+      <button class="add-card full-add" data-add="text">
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V5h16v2M12 5v14M8.5 19h7"/></svg>
+        <div class="wide-card-text"><span>3D Text</span><small>Raised or engraved letters · use Bend to wrap around mugs</small></div>
+      </button>
+    </div>
+    <div id="libraryGrid" class="library-grid hidden"></div>
+  </section>
+
+  <!-- Bottom Thumb Dock (7 crisp icon + plain word buttons) -->
+  <nav class="dock" aria-label="Tools">
+    <button class="dock-btn active" data-tool="orbit">
+      <svg class="dock-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="7.5"/><ellipse cx="12" cy="12" rx="7.5" ry="3"/><path d="M12 4.5v15" opacity="0.4"/></svg>
+      <span class="dock-lbl">Look</span>
+    </button>
+    <button class="dock-btn" data-tool="select">
+      <svg class="dock-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="4.5" y="4.5" width="15" height="15" rx="2" stroke-dasharray="3.5 2.5"/><path d="M14 14l5 5M14 14h4M14 14v4" stroke-width="2"/></svg>
+      <span class="dock-lbl">Select</span>
+    </button>
+    <button class="dock-btn" data-tool="move">
+      <svg class="dock-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M3 12h18"/><path d="M9.5 5.5L12 3l2.5 2.5M9.5 18.5L12 21l2.5-2.5M5.5 9.5L3 12l2.5 2.5M18.5 9.5L21 12l-2.5 2.5"/></svg>
+      <span class="dock-lbl">Move</span>
+    </button>
+    <button class="dock-btn" data-tool="scale">
+      <svg class="dock-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4h5v5M9 20H4v-5M20 4l-6 6M4 20l6-6"/></svg>
+      <span class="dock-lbl">Size</span>
+    </button>
+    <button class="dock-btn" data-tool="rotate">
+      <svg class="dock-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4h-4"/></svg>
+      <span class="dock-lbl">Turn</span>
+    </button>
+    <button class="dock-btn" data-tool="tube">
+      <svg class="dock-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 17c2.5-7 6.5-7 8 0s5.5 0 8-10"/></svg>
+      <span class="dock-lbl">Draw</span>
+    </button>
+    <button class="dock-btn" data-tool="poly">
+      <svg class="dock-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3.5L4.5 7.8v8.4L12 20.5l7.5-4.3V7.8z"/><path d="M12 12v8.5M12 12l7.5-4.2M12 12L4.5 7.8" opacity="0.72"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/></svg>
+      <span class="dock-lbl">Poly</span>
+    </button>
+    <button class="dock-btn" data-tool="sculpt">
+      <svg class="dock-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18.5 4.5a2.4 2.4 0 0 1 0 3.4L10 16.4l-4.5 1.2 1.2-4.5 8.5-8.6a2.4 2.4 0 0 1 3.3 0z"/><path d="M4.5 20h15" opacity="0.55"/></svg>
+      <span class="dock-lbl">Sculpt</span>
+    </button>
+    <button id="editOpenBtn" class="dock-btn">
+      <svg class="dock-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2" fill="#181a20"/><circle cx="15" cy="12" r="2" fill="#181a20"/><circle cx="11" cy="17" r="2" fill="#181a20"/></svg>
+      <span class="dock-lbl">Style</span>
+    </button>
+  </nav>
+
+  <dialog id="outlineDialog" class="modal-card outline-dialog" aria-labelledby="outlineTitle" aria-describedby="outlineHint">
+    <div class="sheet-title">
+      <span id="outlineTitle">New Outline</span>
+      <button id="cancelOutline" class="mini-btn" aria-label="Cancel outline" autofocus>✕</button>
+    </div>
+    <p id="outlineHint"></p>
+    <div id="outlineLoopBar" class="loop-bar"></div>
+    <div id="spinTemplates" class="loop-bar hidden">
+      <span class="tpl-lbl">Starter:</span>
+      <button type="button" class="loop-chip tpl-chip" data-spintpl="vase">Vase</button>
+      <button type="button" class="loop-chip tpl-chip" data-spintpl="bowl">Bowl</button>
+      <button type="button" class="loop-chip tpl-chip" data-spintpl="wheel">Wheel</button>
+    </div>
+    <canvas id="outlinePad" aria-label="2D profile drawing grid"></canvas>
+    <div class="outline-toolbar">
+      <span id="outlineSize"></span>
+      <button id="removeCorner" type="button" class="toggle-btn">Remove corner</button>
+    </div>
+    <label class="curve-row">
+      <span>Corner Curve</span>
+      <input id="cornerCurveSlider" type="range" min="0" max="24" step="0.5" value="0" />
+      <strong id="cornerCurveVal">Sharp</strong>
+    </label>
+    <label id="outlineThicknessRow" class="outline-thickness">Thickness (mm)
+      <input id="outlineThickness" type="number" inputmode="decimal" min="2" max="250" step="any" value="8" />
+    </label>
+    <div id="spinControls" class="spin-controls hidden">
+      <div class="spin-row">
+        <span class="prop-label">Form</span>
+        <div id="spinTypeGroup" class="seg-control">
+          <button type="button" class="seg-btn active" data-spinclosed="0">Solid</button>
+          <button type="button" class="seg-btn" data-spinclosed="1">Ring</button>
+        </div>
+      </div>
+      <div class="spin-row">
+        <span class="prop-label">Sides</span>
+        <div id="spinSidesGroup" class="seg-control">
+          <button type="button" class="seg-btn active" data-sides="0">Smooth</button>
+          <button type="button" class="seg-btn" data-sides="4">4</button>
+          <button type="button" class="seg-btn" data-sides="6">6</button>
+          <button type="button" class="seg-btn" data-sides="8">8</button>
+          <button type="button" class="seg-btn" data-sides="12">12</button>
+          <button type="button" class="seg-btn" data-sides="16">16</button>
+        </div>
+      </div>
+    </div>
+    <p id="outlineFeedback" role="status"></p>
+    <button id="applyOutline" class="guide-cta">Make solid</button>
+  </dialog>
+
+  <!-- Beginner Quick-Start Guide Modal -->
+  <div id="helpModal" class="modal-backdrop hidden">
+    <div class="modal-card guide-card">
+      <div class="sheet-title">
+        <span>Welcome to LOAM 3D</span>
+        <button id="closeHelpBtn" class="mini-btn" aria-label="Close">✕</button>
+      </div>
+      <div class="gesture-strip">
+        <div class="g-pill"><strong>1 Finger</strong><span>Spin or edit</span></div>
+        <div class="g-pill"><strong>2 Fingers</strong><span>Zoom &amp; pan</span></div>
+        <div class="g-pill"><strong>Double-Tap</strong><span>Re-center</span></div>
+      </div>
+      <div class="guide-list">
+        <div class="guide-item">
+          <div class="guide-ico">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 5v14M5 12h14"/></svg>
+          </div>
+          <div><strong>Build &amp; Carve Fast</strong><span>Tap <b>+ Add</b> for shapes, curves, holes, or 3D <b>Spin</b> forms</span></div>
+        </div>
+        <div class="guide-item">
+          <div class="guide-ico">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v18M3 12h18"/><path d="M9.5 5.5L12 3l2.5 2.5"/></svg>
+          </div>
+          <div><strong>Thumb-Friendly Editing</strong><span>Drag anywhere to Move, Size, or Turn — never blocked by your finger</span></div>
+        </div>
+        <div class="guide-item">
+          <div class="guide-ico">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 18h16"/></svg>
+          </div>
+          <div><strong>Print or Game Ready</strong><span>Save watertight <b>.STL</b> (mm) or <b>Low-Poly .GLB</b> with colors</span></div>
+        </div>
+      </div>
+      <div class="guide-actions">
+        <button id="startKeyTagBtn" class="guide-cta">Start 5-Min Key Tag Guide</button>
+        <div class="guide-sub-row">
+          <button id="startModelingBtn" class="guide-cta-sec">Explore Studio</button>
+          <button id="startBlankBtn" class="guide-cta-sec">Start Blank</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Save & Export Modal -->
+  <div id="exportModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="sheet-title">
+        <span>Save &amp; Export</span>
+        <button id="closeExportBtn" class="mini-btn" aria-label="Close">✕</button>
+      </div>
+      <p class="modal-sub" id="exportSummary">Watertight 3D mesh ready for games, Blender, and 3D printing.</p>
+
+      <div class="export-quality">
+        <button class="seg-btn" data-expres="0.036" data-lowpoly="1">Low-Poly</button>
+        <button class="seg-btn active" data-expres="0.036" data-lowpoly="0">Standard</button>
+        <button class="seg-btn" data-expres="0.026" data-lowpoly="0">High Detail</button>
+      </div>
+
+      <div id="lowPolyPanel" class="lowpoly-panel hidden">
+        <div class="lowpoly-head">
+          <span>Target Triangles</span>
+          <strong id="lowPolyTargetVal">1,200 tris</strong>
+        </div>
+        <input id="lowPolySlider" type="range" min="150" max="6000" step="50" value="1200" />
+        <div class="lowpoly-actions">
+          <button type="button" class="mini-btn lp-chip" data-lptarget="300">300</button>
+          <button type="button" class="mini-btn lp-chip" data-lptarget="1200">1.2k</button>
+          <button type="button" class="mini-btn lp-chip" data-lptarget="3000">3k</button>
+          <button type="button" id="previewLowPolyBtn" class="mini-btn lp-preview-btn">Preview in 3D</button>
+        </div>
+      </div>
+
+      <div class="export-actions">
+        <button class="export-btn" data-fmt="glb">
+          <strong>.GLB — Games &amp; Blender</strong>
+          <span>Unity · Roblox · Godot · Blender · Web (keeps colors)</span>
+        </button>
+        <button class="export-btn" data-fmt="stl">
+          <strong>.STL — 3D Printing</strong>
+          <span>Watertight solid in millimeters for Bambu / Cura / Prusa</span>
+        </button>
+        <button class="export-btn" data-fmt="obj">
+          <strong>.OBJ — Universal 3D</strong>
+          <span>Classic format supported by almost every 3D app</span>
+        </button>
+      </div>
+
+      <div class="project-row">
+        <button id="saveProjBtn" class="mini-btn proj-btn">Save (.loam)</button>
+        <button id="loadProjBtn" class="mini-btn proj-btn">Open</button>
+        <button id="resetProjBtn" class="mini-btn danger proj-btn">Reset</button>
+        <input id="loadProjInput" type="file" accept=".loam,.json" class="hidden" />
+      </div>
+
+      <div class="checkpoints-box">
+        <div class="checkpoints-head">
+          <span>Version Checkpoints</span>
+          <button id="saveCheckpointBtn" type="button" class="mini-pill-btn active">+ Save Snapshot</button>
+        </div>
+        <div id="checkpointsList" class="checkpoints-list"></div>
+      </div>
+
+      <div id="exportStatus" class="export-status"></div>
+      <a id="downloadStudio" href="LOAM-Studio.html" download="LOAM-Studio.html">Download offline studio</a>
+    </div>
+  </div>
+
+  <!-- Editable 3D Text Modal -->
+  <div id="textModal" class="modal-backdrop hidden">
+    <div class="modal-card text-modal-card">
+      <div class="sheet-title">
+        <span id="textModalTitle">Add 3D Text</span>
+        <button id="closeTextBtn" class="mini-btn" aria-label="Close">✕</button>
+      </div>
+      <p class="modal-sub">Bold, watertight lettering — tip: use <b>Bend</b> in Style to wrap onto a mug or ring!</p>
+      <input id="textStringInput" class="text-modal-input" type="text" maxlength="18" value="LOAM" placeholder="Type name or label…" aria-label="3D Text" />
+      <div class="slider-grid text-modal-sliders">
+        <label class="slider-item">
+          <div class="slider-head"><span>Boldness</span><strong id="textWeightVal">Bold</strong></div>
+          <input id="textWeightSlider" type="range" min="0.06" max="0.16" step="0.01" value="0.11" />
+        </label>
+        <label class="slider-item">
+          <div class="slider-head"><span>Letter Gap</span><strong id="textSpacingVal">Normal</strong></div>
+          <input id="textSpacingSlider" type="range" min="0.10" max="0.48" step="0.02" value="0.22" />
+        </label>
+      </div>
+      <div class="guide-sub-row">
+        <button id="textCancelBtn" type="button" class="guide-cta-sec">Cancel</button>
+        <button id="textApplyBtn" type="button" class="guide-cta">Apply 3D Text</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="toast hidden"></div>
+
+  <script type="module" src="js/app.js"></script>
+  <script>
+    if ('serviceWorker' in navigator && location.protocol === 'https:') {
+      window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+    }
+  </script>
+
+  <!-- DEV ONLY: Desktop iPhone screen-proportion frame. Remove this line + js/dev-iphone-frame.js before App Store build. -->
+  <script type="module" src="js/dev-iphone-frame.js"></script>
+</body>
+</html>
