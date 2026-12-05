@@ -785,12 +785,14 @@ export function raycastScene(compiledShapes, origin, dir, maxDist = 25) {
   let prevD = evalSceneDist(visible, origin[0] + dir[0] * t, origin[1] + dir[1] * t, origin[2] + dir[2] * t);
   let hitT = -1;
 
+  const hasClay = visible.some(s => s.type === 'clay');
   if (prevD < 0.0025) {
     hitT = t;
   } else {
-    for (let step = 0; step < 192; step++) {
-      // Conservative step near surfaces so thin pulled limbs & grazing horns are never overshot
-      const stride = prevD < 0.25 ? Math.max(0.006, prevD * 0.60) : Math.max(0.015, prevD * 0.85);
+    for (let step = 0; step < 224; step++) {
+      // Conservative step near surfaces & inside clay bounds so thin 3mm needles are never overshot
+      let stride = prevD < 0.25 ? Math.max(0.006, prevD * 0.60) : Math.max(0.015, prevD * 0.85);
+      if (hasClay && prevD < 0.60 && stride > 0.045) stride = 0.045;
       t += stride;
       if (t > maxDist) break;
       const px = origin[0] + dir[0] * t;

@@ -401,6 +401,9 @@ export function resampleFieldToHalf(oldData, res, oldHalf, newHalf) {
   const newH = (2.0 * newHalf) / (N - 1);
   const newClamp = newH * 8.0;
   const newData = new Float32Array(N * N * N);
+  const oldH = (2.0 * oldHalf) / (N - 1);
+  const oldNearBand = oldH * 1.25;
+  const oldAirCap = oldH * 2.20;
   const oldScale = (N - 1) / (2.0 * oldHalf);
   const maxF = N - 1.0001;
   const skipDist = oldHalf + newClamp;
@@ -461,10 +464,27 @@ export function resampleFieldToHalf(oldData, res, oldHalf, newHalf) {
         const i010 = i000 + N;
         const i001 = iyz1 + ix;
         const i011 = i001 + N;
-        const c00 = oldData[i000] + (oldData[i000 + 1] - oldData[i000]) * tx;
-        const c10 = oldData[i010] + (oldData[i010 + 1] - oldData[i010]) * tx;
-        const c01 = oldData[i001] + (oldData[i001 + 1] - oldData[i001]) * tx;
-        const c11 = oldData[i011] + (oldData[i011 + 1] - oldData[i011]) * tx;
+        let v000 = oldData[i000], v100 = oldData[i000 + 1];
+        let v010 = oldData[i010], v110 = oldData[i010 + 1];
+        let v001 = oldData[i001], v101 = oldData[i001 + 1];
+        let v011 = oldData[i011], v111 = oldData[i011 + 1];
+        // When a cell lies near a thin solid surface, cap unphysical +8h air corners to 2.2*oldH
+        // so live volume expansion never erases thin pulled needles while leaving Eikonal surfaces exact!
+        if (v000 < oldNearBand || v100 < oldNearBand || v010 < oldNearBand || v110 < oldNearBand ||
+            v001 < oldNearBand || v101 < oldNearBand || v011 < oldNearBand || v111 < oldNearBand) {
+          if (v000 > oldAirCap) v000 = oldAirCap;
+          if (v100 > oldAirCap) v100 = oldAirCap;
+          if (v010 > oldAirCap) v010 = oldAirCap;
+          if (v110 > oldAirCap) v110 = oldAirCap;
+          if (v001 > oldAirCap) v001 = oldAirCap;
+          if (v101 > oldAirCap) v101 = oldAirCap;
+          if (v011 > oldAirCap) v011 = oldAirCap;
+          if (v111 > oldAirCap) v111 = oldAirCap;
+        }
+        const c00 = v000 + (v100 - v000) * tx;
+        const c10 = v010 + (v110 - v010) * tx;
+        const c01 = v001 + (v101 - v001) * tx;
+        const c11 = v011 + (v111 - v011) * tx;
         const c0 = c00 + (c10 - c00) * ty;
         const c1 = c01 + (c11 - c01) * ty;
         const vd = c0 + (c1 - c0) * tz;
@@ -1480,12 +1500,13 @@ export class GrabSession {
   }
 
   _spineProfile(R) {
-    // Allow for sampling a narrow tip between voxel centers, within the selected radius.
+    // Allow narrow pulled needles to stay deep enough for cubic B-spline rendering
+    // while keeping a full >=1.1h Eikonal air margin inside R so shafts shade silky-smooth.
     const h = this.vol.voxelStep * Math.max(...this.axisScale);
-    const allowance = Math.min(h, R);
-    const coreBaseR = 0.44 * R + 0.56 * allowance;
-    const coreTipR = 0.27 * R + 0.73 * allowance;
-    const coreSmoothK = Math.min(Math.max(h * 2.2, R * 0.30), (R - coreBaseR) * 0.85);
+    const allowance = Math.min(h, R * 0.95);
+    const coreBaseR = Math.min(R * 0.95, 0.44 * R + 0.56 * allowance);
+    const coreTipR = Math.min(R * 0.94, 0.27 * R + 0.73 * allowance);
+    const coreSmoothK = Math.min(Math.max(h * 2.2, R * 0.30), Math.max(0, (R - coreBaseR) * 0.85));
     return { coreBaseR, coreTipR, coreSmoothK };
   }
 
@@ -1670,9 +1691,9 @@ export class GrabSession {
             const rCore = (coreBaseR + (coreTipR - coreBaseR) * tFrac) * rScale;
             const dCore = Math.sqrt(sEx * sEx + sEy * sEy + sEz * sEz) - rCore;
             val = sminPoly(val, dCore * invDistanceScale, coreSmoothK * spineWeight * invDistanceScale);
-            // Smoothly feather outer positive air shell back to origVal so the Grab capsule boundary
-            // never creates a discontinuous SDF cliff in empty air!
-            if (val > h * 1.25 && origVal > val && spineD2 > R2 * 0.50) {
+            // Smoothly feather outer positive air shell back to origVal so thick Grab capsules
+            // never create a discontinuous SDF cliff in empty air (skip on narrow <= 2h needles!).
+            if (R > h * 2.0 && val > h * 1.25 && origVal > val && spineD2 > R2 * 0.50) {
               const eU = (spineD2 * invR2 - 0.50) * 2.0;
               const eW = eU * eU * (3.0 - 2.0 * eU);
               val += (origVal - val) * eW;
@@ -1870,7 +1891,7 @@ export class GrabSession {
             if (dCore < 1e8) {
               val = sminPoly(val, dCore * invDistanceScale, kUse * invDistanceScale);
               const minESq = e1Sq < e2Sq ? e1Sq : e2Sq;
-              if (val > h * 1.25 && origVal > val && minESq > R2 * 0.50) {
+              if (R > h * 2.0 && val > h * 1.25 && origVal > val && minESq > R2 * 0.50) {
                 const eU = (minESq * invR2 - 0.50) * 2.0;
                 const eW = eU * eU * (3.0 - 2.0 * eU);
                 val += (origVal - val) * eW;
@@ -1944,11 +1965,11 @@ export class GrabSession {
     let upload0 = null;
     let upload1 = null;
 
-    const useTaubin = dLen > R * 0.75;
-    // The filter spans two grid intervals. A one-voxel-wide radius needs the original
-    // core depth to survive the renderer's cubic interpolation between voxel centers.
+    // Volume-preserving Taubin (+0.28/-0.29) eliminates 1-voxel shaft ripples once R >= 2.0*cellWidth;
+    // keep sub-2-voxel needles (direct coarse-grid API calls) un-eroded so they stay solid!
     const cellWidth = vol.voxelStep * Math.max(...this.axisScale);
-    const filterWeight = clamp(R / cellWidth - 1, 0, 1);
+    const useTaubin = dLen > R * 0.75 && R >= cellWidth * 2.0;
+    const filterWeight = clamp((R / cellWidth - 1.55) / 0.55, 0, 1);
     if (overlapSym) {
       const merged = unionVoxelBox(box0, box1);
       this._evalCapsuleOverlapSym(merged, p0x, p0y, p0z, dx, dy, dz, R, pull0, pull1);

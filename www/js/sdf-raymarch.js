@@ -384,6 +384,15 @@ float distToText2D(int glyphOff, int glyphCnt, float strokeR, vec2 p) {
 #endif
 
 #if defined(HAS_CLAY)
+// C1-smooth far-air compression for cubic B-spline taps:
+// Exact identity for all solid & near-surface values (v <= lo), smoothly asymptotes to lo+span for +8h air
+// so narrow 3mm needles never vanish into B-spline air washout and never show hard-clamp shading creases!
+float softClayAir(float v, float lo, float span) {
+  if (v <= lo) return v;
+  float t = (v - lo) / span;
+  return lo + span * (t / (1.0 + t));
+}
+
 // Eight hardware trilinear samples evaluate the cubic B-spline (Ruijters / Sigg & Hadwiger).
 // The R16F texture stores the original air distances and compensated solid distances.
 float sampleClayTricubic(sampler3D tex, vec3 sp, float halfE, float resF) {
@@ -405,14 +414,17 @@ float sampleClayTricubic(sampler3D tex, vec3 sp, float halfE, float resF) {
   vec3 h0 = (i - 0.5 + (w1 / g0)) * invRes;
   vec3 h1 = (i + 1.5 + (w3 / g1)) * invRes;
 
-  float c000 = texture(tex, vec3(h0.x, h0.y, h0.z)).r;
-  float c100 = texture(tex, vec3(h1.x, h0.y, h0.z)).r;
-  float c010 = texture(tex, vec3(h0.x, h1.y, h0.z)).r;
-  float c110 = texture(tex, vec3(h1.x, h1.y, h0.z)).r;
-  float c001 = texture(tex, vec3(h0.x, h0.y, h1.z)).r;
-  float c101 = texture(tex, vec3(h1.x, h0.y, h1.z)).r;
-  float c011 = texture(tex, vec3(h0.x, h1.y, h1.z)).r;
-  float c111 = texture(tex, vec3(h1.x, h1.y, h1.z)).r;
+  float ch = (2.0 * halfE) / max(resF - 1.0, 1.0);
+  float airLo = ch * 0.85;
+  float airSpan = ch * 1.15;
+  float c000 = softClayAir(texture(tex, vec3(h0.x, h0.y, h0.z)).r, airLo, airSpan);
+  float c100 = softClayAir(texture(tex, vec3(h1.x, h0.y, h0.z)).r, airLo, airSpan);
+  float c010 = softClayAir(texture(tex, vec3(h0.x, h1.y, h0.z)).r, airLo, airSpan);
+  float c110 = softClayAir(texture(tex, vec3(h1.x, h1.y, h0.z)).r, airLo, airSpan);
+  float c001 = softClayAir(texture(tex, vec3(h0.x, h0.y, h1.z)).r, airLo, airSpan);
+  float c101 = softClayAir(texture(tex, vec3(h1.x, h0.y, h1.z)).r, airLo, airSpan);
+  float c011 = softClayAir(texture(tex, vec3(h0.x, h1.y, h1.z)).r, airLo, airSpan);
+  float c111 = softClayAir(texture(tex, vec3(h1.x, h1.y, h1.z)).r, airLo, airSpan);
 
   float c00 = mix(c000, c100, g1.x);
   float c10 = mix(c010, c110, g1.x);
@@ -979,7 +991,7 @@ void main() {
         float prevG = initG;
         bool nearSurf = false;
         bool trilCrossed = false;
-        for (int m = ZERO; m < 96 && ft < ftEnd; m++) {
+        for (int m = ZERO; m < 140 && ft < ftEnd; m++) {
           float g = texture(uClayTex0, uvRo + uvRd * ft).r;
           if ((g < 0.0) != startedInside) {
             nearSurf = true;
@@ -992,7 +1004,8 @@ void main() {
           }
           prevT = ft;
           prevG = g;
-          float stepSp = clamp(abs(g) * 0.72, cellH * 0.32, cellH * 2.8);
+          // Cap empty-air stride at 1.40*cellH inside the tight solid AABB so rays never leap over thin 3mm needles!
+          float stepSp = clamp(abs(g) * 0.72, cellH * 0.32, cellH * 1.40);
           float nextT = min(ftEnd, ft + stepSp * invSpRdLen);
           if (nextT <= ft) break;
           ft = nextT;
@@ -1046,8 +1059,8 @@ void main() {
       if (!bracketed && ft < ftEnd) {
         float prevT = ft;
         float prevG = texture(uClayTex0, uvRo + uvRd * ft).r;
-        for (int s = ZERO; s < 64 && ft < ftEnd; s++) {
-          float stepSp = clamp(abs(prevG) * 0.72, cellH * 0.45, cellH * 2.8);
+        for (int s = ZERO; s < 96 && ft < ftEnd; s++) {
+          float stepSp = clamp(abs(prevG) * 0.72, cellH * 0.45, cellH * 1.40);
           float nextT = min(ftEnd, ft + stepSp * invSpRdLen);
           if (nextT <= ft) break;
           float g = texture(uClayTex0, uvRo + uvRd * nextT).r;
@@ -1126,7 +1139,7 @@ void main() {
   float aoSca = 1.0;
 
 #ifdef HAS_CLAY
-  const int marchLimit = 160;
+  const int marchLimit = 176;
 #else
   const int marchLimit = 96;
 #endif
@@ -1199,7 +1212,7 @@ void main() {
 #ifdef HAS_CLAY
         if (tmpClayStep > 0.0 && abs(d) <= 8.01 * tmpClayStep) {
           float minNear = tmpClayStep * (0.18 + float(iter) * 0.008);
-          stride = clamp(abs(d) * 0.70, minNear, tmpClayStep * 3.0);
+          stride = clamp(abs(d) * 0.70, minNear, tmpClayStep * 1.45);
         }
 #endif
         t = min(t + stride, tEnd);

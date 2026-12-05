@@ -6066,6 +6066,10 @@ class LoamApp {
       }
       if (g.grabSession) {
         g.grabSession.startData = g.startData;
+        const maxAxisScale = Math.max(...g.grabSession.axisScale);
+        // Keep pulled Grab radius above the voxel grid's Nyquist resolution floor after live expansion
+        // so dragging at minimum Size (3mm) stays smooth, solid, and survives future expansions!
+        g.grabSession.radius = Math.max(this.sculptRadius, vol.voxelStep * maxAxisScale * 2.50);
         g.grabSession.lastBox0 = null;
         g.grabSession.lastBox1 = null;
       }
@@ -6172,7 +6176,10 @@ class LoamApp {
     let cursorStampAngle = null;
 
     if (isGrab) {
-      g.grabSession = new GrabSession(vol, localPos, this.sculptRadius, this.sculptStrength, this.sculptSymmetry, g.startData, shape.scale);
+      const maxAxisScale = Math.max(...axisScale);
+      const effectiveGrabR = Math.max(this.sculptRadius, vol.voxelStep * maxAxisScale * 2.50);
+      g.grabSession = new GrabSession(vol, localPos, effectiveGrabR, this.sculptStrength, this.sculptSymmetry, g.startData, shape.scale);
+      cursorRadius = effectiveGrabR;
       const basis = this._cameraBasis();
       g.grabPlane = { origin: [...worldPos], normal: basis.forward };
     } else if (isStamp) {
