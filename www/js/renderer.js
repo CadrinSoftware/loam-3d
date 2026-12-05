@@ -328,6 +328,15 @@ export class StudioRenderer {
     this._dynFloatBuf = new Float32Array(this._dynFloatCap);
     this._sceneVersion = 1;
     this._lastRenderHash = '';
+    this._camMoveStreak = 0;
+    this._lastCamMoveMs = 0;
+    this._lastCamKey = '';
+    this._needsSharpSettle = false;
+    this._dynScale = 0.92;
+    this._slowStreak = 0;
+    this._fastStreak = 0;
+    this._lastInteractFrameMs = 0;
+    this._wasInteracting = false;
 
     this._initGrid();
     this._initDynamicLines();
@@ -490,8 +499,15 @@ export class StudioRenderer {
       this.useRaymarch = false;
       return false;
     }
+    const prevShapes = this.raymarcher.shapeCount;
+    const prevMask = this.raymarcher.featureMask;
     const ok = this.raymarcher.syncShapes(compiledShapes);
     this.useRaymarch = ok;
+    if (ok && (this.raymarcher.shapeCount !== prevShapes || this.raymarcher.featureMask !== prevMask)) {
+      this._dynScale = 0.92;
+      this._slowStreak = 0;
+      this._fastStreak = 0;
+    }
     this._sceneVersion++;
     return ok;
   }
@@ -720,7 +736,7 @@ export class StudioRenderer {
     this.gl.viewport(0, 0, w, h);
   }
 
-  render(camera, selectedShapes, mesher, activeTubePts = null, drawPlane = null, mirrorPreview = false, smartGuides = null, gizmo = null, sculptCursor = null, polyEditOverlay = null) {
+  render(camera, selectedShapes, mesher, activeTubePts = null, drawPlane = null, mirrorPreview = false, smartGuides = null, gizmo = null, sculptCursor = null, polyEditOverlay = null, isInteracting = false) {
     const gl = this.gl;
     const selList = Array.isArray(selectedShapes)
       ? selectedShapes
@@ -742,8 +758,9 @@ export class StudioRenderer {
     const peKey = polyEditOverlay
       ? `${polyEditOverlay.shape?.id || ''}:${polyEditOverlay.selMode}:${polyEditOverlay.selSet ? [...polyEditOverlay.selSet].join(',') : ''}:${polyEditOverlay.mesh?.verts?.length || 0}:${polyEditOverlay.mesh?.faces?.length || 0}:${polyEditOverlay.mesh?.subdiv || 0}:${polyEditOverlay.extrudeHandle ? `${polyEditOverlay.extrudeHandle.origin[0].toFixed(3)},${polyEditOverlay.extrudeHandle.origin[1].toFixed(3)},${polyEditOverlay.extrudeHandle.origin[2].toFixed(3)}` : ''}`
       : '';
-    // Track continuous camera motion so high-DPI (>820K px) volumetric clay orbits smoothly at 60 FPS
-    // via zero-flicker linear+depth FBO, then automatically settles to 100% native DPR 110ms after stop!
+    // Track continuous camera motion & active pointer gestures so ALL heavy raymarched scenes
+    // (multi-shape, 3D text, spline tubes, volumetric clay, sculpting) stay locked at 60 FPS via
+    // closed-loop adaptive FBO scaling, then snap cleanly back to 100% native Retina DPR on release!
     const nowMs = performance.now();
     const camKey = `${camera.eye[0].toFixed(4)},${camera.eye[1].toFixed(4)},${camera.eye[2].toFixed(4)}|${camera.target[0].toFixed(4)},${camera.target[1].toFixed(4)},${camera.target[2].toFixed(4)}`;
     if (!this._lastCamKey) {
@@ -754,11 +771,13 @@ export class StudioRenderer {
       this._lastCamMoveMs = nowMs;
     }
     const isActivelyMoving = this._camMoveStreak >= 2 && (nowMs - this._lastCamMoveMs) < 220;
-    if (!isActivelyMoving && this._needsSharpSettle && (nowMs - this._lastCamMoveMs) >= 160) {
+    const interactingNow = isActivelyMoving || !!isInteracting;
+    if (!interactingNow && this._needsSharpSettle && (this._wasInteracting || (nowMs - this._lastCamMoveMs) >= 150)) {
       this._needsSharpSettle = false;
       this._camMoveStreak = 0;
       this._lastRenderHash = '';
     }
+    this._wasInteracting = !!isInteracting;
 
     const frameHash = `${this._sceneVersion}|${this.lightTheme ? 1 : 0}|${this.canvas.width}x${this.canvas.height}|${camKey}|${this.shadingMode}|${this.showBricks ? 1 : 0}|${this.showSymmetry ? 1 : 0}|${this.sliceEnabled ? this.sliceY.toFixed(3) : 'off'}|${selKey}|${activeTubePts?.length || 0}:${mirrorPreview ? 1 : 0}|${dpKey}|${gKey}|${gizKey}|${scKey}|${peKey}`;
     if (frameHash === this._lastRenderHash) return false;
@@ -807,14 +826,54 @@ export class StudioRenderer {
     const drawRaymarch = this.useRaymarch && !this.previewMeshActive && !this.showBricks;
     if (drawRaymarch) {
       const pxCount = this.canvas.width * this.canvas.height;
-      const hasClay = (this.raymarcher.featureMask & 32) !== 0;
       let orbitScale = 1.0;
-      if (isActivelyMoving && hasClay) {
-        const targetPx = (this.raymarcher.shapeCount > 1 || this.sliceEnabled) ? 480000 : 720000;
-        if (pxCount > targetPx) {
-          orbitScale = Math.max(0.55, Math.min(0.90, Math.sqrt(targetPx / pxCount)));
+      if (interactingNow) {
+        const dt = this._lastInteractFrameMs > 0 ? (nowMs - this._lastInteractFrameMs) : 0;
+        if (dt > 5 && dt < 280) {
+          if (dt > 23.5) {
+            this._slowStreak++;
+            this._fastStreak = 0;
+            // Require 2 consecutive slow frames so a 1-frame GC/bake hitch never blurs a fast 60 FPS scene
+            if (this._slowStreak >= 2) {
+              this._dynScale = Math.max(0.42, this._dynScale * Math.sqrt(16.5 / Math.min(dt, 85.0)));
+              this._slowStreak = 0;
+            }
+          } else if (dt <= 18.5) {
+            // 60 Hz VSync frames (~16.7ms) count as fast -> recover sharpness automatically!
+            this._fastStreak++;
+            this._slowStreak = 0;
+            if (this._fastStreak >= 8) {
+              this._dynScale = Math.min(1.0, this._dynScale + 0.08);
+              this._fastStreak = 0;
+            }
+          } else {
+            this._slowStreak = 0;
+            this._fastStreak = 0;
+          }
+        }
+        this._lastInteractFrameMs = nowMs;
+
+        const sc = this.raymarcher.shapeCount;
+        const fm = this.raymarcher.featureMask;
+        const hasClay = (fm & 32) !== 0;
+        const hasHeavyPrim = (fm & 27) !== 0; // Tube(1), Outline(2), Lathe(8), Text(16)
+        let targetPx = 1200000;
+        if (hasHeavyPrim || sc >= 6 || (hasClay && (sc > 1 || this.sliceEnabled))) {
+          targetPx = 340000;
+        } else if (hasClay || sc >= 3 || this.sliceEnabled) {
+          targetPx = 580000;
+        }
+        const baseScale = pxCount > targetPx ? Math.max(0.48, Math.min(0.92, Math.sqrt(targetPx / pxCount))) : 1.0;
+        const minCrisp = pxCount <= 380000 ? 0.65 : 0.42;
+        const rawScale = Math.max(minCrisp, Math.min(baseScale, this._dynScale));
+        if (rawScale < 0.94 && pxCount > 180000) {
+          // Quantize to 1/12 steps so FBO textures are reused with zero per-frame reallocations
+          orbitScale = Math.max(minCrisp, Math.round(rawScale * 12) / 12);
           this._needsSharpSettle = true;
         }
+      } else {
+        this._lastInteractFrameMs = 0;
+        this._slowStreak = 0;
       }
       this.raymarcher.render(viewProj, camera, effectiveFov, aspect, this.shadingMode, this.sliceEnabled, this.sliceY, orbitScale);
     } else if (this.meshIdxCount > 0) {

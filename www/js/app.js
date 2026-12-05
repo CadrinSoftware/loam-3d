@@ -6688,6 +6688,7 @@ class LoamApp {
           gizmo = { kind: this.tool, ...buildMoveGizmo([gcx, gcy, gcz], this.camera.dist), activeAxis };
         }
       }
+      const isInteracting = !!(this.gesture || this.camAnim || this.activeTubePts);
       this.renderer.render(
         this.camera,
         this.tool === 'sculpt' ? [] : selList,
@@ -6698,7 +6699,8 @@ class LoamApp {
         this.activeGuides,
         gizmo,
         this.tool === 'sculpt' ? this.sculptCursor : null,
-        polyOverlay
+        polyOverlay,
+        isInteracting
       );
       this.viewCube?.render(this.camera.yaw, this.camera.pitch);
       requestAnimationFrame(tick);

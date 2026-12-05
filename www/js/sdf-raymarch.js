@@ -423,7 +423,7 @@ float sampleClayTricubic(sampler3D tex, vec3 sp, float halfE, float resF) {
 #endif
 
 float evalPrimitiveLocal(
-  int typeId, vec3 lp, vec3 sc, float roundR, float hollow, float polish,
+  int typeId, vec3 lp, vec3 sc, float roundR, float blendR, float hollow, float polish,
   vec4 r3, vec4 r4, int flags, int extraOff, int extraCnt, vec4 r11, vec2 bendDir, bool useTricubic
 ) {
   float dScale = 1.0;
@@ -524,7 +524,7 @@ float evalPrimitiveLocal(
       vec3 bMax = vec3(b0.w, b1.x, b1.y);
       vec3 q = max(bMin - lp, lp - bMax);
       float boxD = length(max(q, 0.0));
-      if (boxD > 0.25) {
+      if (boxD > max(0.08, blendR + 0.03)) {
         d = boxD;
       } else {
         int baseSeg = extraOff + 2;
@@ -592,7 +592,7 @@ float evalPrimitiveLocal(
     if (extraCnt > 0) {
       vec3 bq = abs(lp) - vec3(r11.y, r11.z, sc.z);
       float boxD = length(max(bq, 0.0));
-      if (boxD > 0.22) {
+      if (boxD > max(0.06, blendR + 0.025)) {
         d = boxD;
       } else {
         float strokeR = r11.x;
@@ -733,7 +733,7 @@ float evalSceneUnified(vec3 wp, bool wantMat, bool applySlice, bool useTricubic,
         float id = clamp(floor(lp.x / r5.x + halfSpan + 0.5), 0.0, repAbs - 1.0);
         lp.x -= (id - halfSpan) * r5.x;
       }
-      float dp = evalPrimitiveLocal(typeId, lp, sc, r2.x, r2.z, r2.w, r3, r4, flags, extraOff, extraCnt, r11, bendDir, useTricubic);
+      float dp = evalPrimitiveLocal(typeId, lp, sc, r2.x, r2.y, r2.z, r2.w, r3, r4, flags, extraOff, extraCnt, r11, bendDir, useTricubic);
       sd = min(sd, dp);
     }
 
