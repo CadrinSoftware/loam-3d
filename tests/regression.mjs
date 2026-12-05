@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict';
 import { eulerToMat3 } from '../www/js/math.js';
-import { compileShape, computeCameraBendAngle, createShape, ensureUniqueShapeIds, evalSceneDist, evalShapeAt, raycastAllShapes } from '../www/js/sdf.js';
+import { compileShape, computeCameraBendAngle, createShape, ensureUniqueShapeIds, evalSceneDist, evalShapeAt, raycastAllShapes, raycastScene } from '../www/js/sdf.js';
 import { SparseBrickMesher } from '../www/js/mesher.js';
 import { MAX_GPU_CLAY, MAX_GPU_SHAPES, SdfRaymarcher, packRaymarchScene } from '../www/js/sdf-raymarch.js';
 import {
@@ -2204,6 +2204,63 @@ test('52. Sparse small-brush samples cover the intervening clay and report only 
     assert.equal(clayFieldChanged(v, base.data, dirty), false);
     assert.equal(clayFieldChanged(v, base.data), false);
   }
+});
+
+test('53. Grab leaves zero phantom mid-air SDF trench and raycastScene hits pulled limbs accurately from grazing angles', () => {
+  for (const sym of [false, true]) {
+    const vol = createClayBallVolume(0.50, 96);
+    expandClayVolume(vol, 1.9);
+    registerClayVolume(vol);
+    const R = 0.16;
+    const h = vol.voxelStep;
+    const ax = sym ? 0.22 : 0.0;
+    const grab = new GrabSession(vol, [ax, 0.49, 0], R, 1.0, sym);
+    grab.update([ax, 1.32, 0]);
+
+    // Scan radially outward at mid-horn (y = 0.95) across the outer Grab capsule shell (dist = 0.5R..1.3R).
+    // Air distance must rise cleanly out of the horn and NEVER dip into a phantom < 1.1*h trench at dist ~ R!
+    let prevAir = 0;
+    let dipped = false;
+    for (let r = 0.08; r <= R * 1.30; r += h * 0.5) {
+      const d = sampleClayLocal(vol, ax + r, 0.95, 0);
+      if (d > h * 1.4 && prevAir > h * 1.4 && d < prevAir - h * 0.25) {
+        dipped = true;
+      }
+      if (r >= R * 0.85 && r <= R * 1.15) {
+        assert.ok(d > h * 1.5, `sym=${sym}: outer Grab capsule air at r=${r.toFixed(3)} must stay well above surface band (got ${d.toFixed(4)}, h=${h.toFixed(4)})`);
+      }
+      if (d > prevAir) prevAir = d;
+    }
+    assert.equal(dipped, false, `sym=${sym}: radial air SDF around pulled horn must not dip into a phantom trench`);
+  }
+
+  // Raycast straight down alongside a pulled horn into the body behind it + directly onto a thin 4mm twig!
+  const vol = createClayBallVolume(0.50, 96);
+  expandClayVolume(vol, 1.9);
+  registerClayVolume(vol);
+  new GrabSession(vol, [0, 0.49, 0], 0.16, 1.0, false).update([0, 1.32, 0]);
+  new GrabSession(vol, [0.49, 0, 0], 0.07, 1.0, false).update([1.05, 0, 0]);
+  const shape = createShape({
+    name: 'Horned Clay', type: 'clay', pos: [0, 0.5, 0], scale: [1, 1, 1],
+    clay: { id: vol.id, res: vol.res, half: [...vol.half] }
+  });
+  const compiled = [compileShape(shape)];
+
+  // 1) Grazing rays shooting straight down (-Y) alongside the horn at x = 0.11..0.20 must hit cleanly with |d| < 0.005
+  for (const [gx, minNy] of [[0.11, 0.10], [0.15, 0.50], [0.19, 0.50]]) {
+    const hit = raycastScene(compiled, [gx, 4.0, 0.02], [0, -1, 0], 10);
+    assert.ok(hit, `Grazing downward ray at x=${gx} must hit shoulder/body behind horn`);
+    const dAtHit = Math.abs(evalSceneDist(compiled, hit.hit[0], hit.hit[1], hit.hit[2]));
+    assert.ok(dAtHit < 0.005, `Grazing ray hit must polish onto d=0 surface (|d|=${dAtHit.toFixed(5)})`);
+    assert.ok(hit.normal[1] > minNy, `Downward hit normal at x=${gx} must face upward toward camera (ny=${hit.normal[1].toFixed(3)})`);
+  }
+
+  // 2) Ray hitting thin 4mm twig must hit cleanly right on its front surface (not overshoot deep inside!)
+  const twigHit = raycastScene(compiled, [0.80, 0.50, 3.0], [0, 0, -1], 10);
+  assert.ok(twigHit, 'Raycast must hit thin pulled twig');
+  const twigD = Math.abs(evalSceneDist(compiled, twigHit.hit[0], twigHit.hit[1], twigHit.hit[2]));
+  assert.ok(twigD < 0.004, `Thin twig hit must polish accurately onto d=0 surface (|d|=${twigD.toFixed(5)})`);
+  assert.ok(twigHit.normal[2] > 0.6, `Front twig hit normal must face camera +Z (nz=${twigHit.normal[2].toFixed(3)})`);
 });
 
 console.log(`\nAll ${passed} regression tests completed.`);

@@ -973,12 +973,13 @@ void main() {
       bool bracketed = false;
       float lo = ft, hi = ft, loD = 1.0, hiD = -1.0;
 
-      for (int pass = ZERO; pass < 4 && ft < ftEnd && !bracketed; pass++) {
+      for (int pass = ZERO; pass < 8 && ft < ftEnd && !bracketed; pass++) {
         // Phase 1: Ultra-fast 1-tap trilinear jump through empty air
         float prevT = ft;
+        float prevG = initG;
         bool nearSurf = false;
         bool trilCrossed = false;
-        for (int m = ZERO; m < 64 && ft < ftEnd; m++) {
+        for (int m = ZERO; m < 96 && ft < ftEnd; m++) {
           float g = texture(uClayTex0, uvRo + uvRd * ft).r;
           if ((g < 0.0) != startedInside) {
             nearSurf = true;
@@ -990,29 +991,33 @@ void main() {
             break;
           }
           prevT = ft;
-          float stepSp = clamp(abs(g) * 0.78, cellH * 0.35, cellH * 4.5);
+          prevG = g;
+          float stepSp = clamp(abs(g) * 0.72, cellH * 0.32, cellH * 2.8);
           float nextT = min(ftEnd, ft + stepSp * invSpRdLen);
           if (nextT <= ft) break;
           ft = nextT;
         }
-        if (!nearSurf) break;
+        if (!nearSurf) {
+          if (ft >= ftEnd) break;
+          continue;
+        }
 
         // Phase 2: Lockstep near-surface C2 tricubic search.
-        // If trilinear already crossed zero, back up at most 1.1 voxels (never 4 voxels!) to bracket cleanly;
+        // If trilinear already crossed zero, back up at most 1.15 voxels to bracket cleanly;
         // otherwise start right at ft where |g| < 0.90*cellH!
         float cT = trilCrossed ? max(prevT, ft - cellH * 1.15 * invSpRdLen) : ft;
         float prevC = sampleClayTricubic(uClayTex0, spRo + spRd * cT, halfE, resF);
         if ((prevC < 0.0) != startedInside) {
-          lo = max(occHit.x, prevT);
+          lo = max(max(0.05, occHit.x), prevT);
           hi = cT;
-          loD = startedInside ? -cellH * 0.5 : cellH * 0.5;
+          loD = (prevG < 0.0) == startedInside ? prevG : (startedInside ? -cellH * 0.5 : cellH * 0.5);
           hiD = prevC;
           bracketed = true;
           break;
         }
-        for (int n = ZERO; n < 32 && cT < ftEnd; n++) {
-          float minNear = cellH * (0.14 + float(n) * 0.015);
-          float stepC = clamp(abs(prevC) * 0.62, minNear, cellH * 0.95);
+        for (int n = ZERO; n < 40 && cT < ftEnd; n++) {
+          float minNear = cellH * (0.14 + float(n) * 0.02 + float(pass) * 0.08);
+          float stepC = clamp(abs(prevC) * 0.65, minNear, cellH * 1.45);
           float nextT = min(ftEnd, cT + stepC * invSpRdLen);
           if (nextT <= cT) { cT = ftEnd; break; }
           float c = sampleClayTricubic(uClayTex0, spRo + spRd * nextT, halfE, resF);
@@ -1024,12 +1029,35 @@ void main() {
           bool receding = abs(c) > abs(prevC);
           cT = nextT;
           prevC = c;
-          // Only return to Phase 1 trilinear when ACTUALLY receding back into open air past a silhouette!
-          if (receding && abs(c) > cellH * 1.15 && (c < 0.0) == startedInside) {
-            break;
+          // Return to Phase 1 trilinear ONLY when BOTH cubic AND trilinear are safely back in open air
+          // (prevents Phase 1 <-> Phase 2 ping-pong discard holes along pulled limbs & sharp creases!).
+          if (receding && abs(c) > cellH * 1.25 && (c < 0.0) == startedInside) {
+            float gExit = texture(uClayTex0, uvRo + uvRd * cT).r;
+            if ((gExit < 0.0) == startedInside && abs(gExit) > cellH * 1.05) {
+              break;
+            }
           }
         }
         ft = cT;
+      }
+
+      // Safety catch-up: if an extreme grazing ray exhausted all 8 passes while still inside solid AABB,
+      // scan remaining distance with cheap 1-tap trilinear so solid clay behind limbs NEVER discards to black!
+      if (!bracketed && ft < ftEnd) {
+        float prevT = ft;
+        float prevG = texture(uClayTex0, uvRo + uvRd * ft).r;
+        for (int s = ZERO; s < 64 && ft < ftEnd; s++) {
+          float stepSp = clamp(abs(prevG) * 0.72, cellH * 0.45, cellH * 2.8);
+          float nextT = min(ftEnd, ft + stepSp * invSpRdLen);
+          if (nextT <= ft) break;
+          float g = texture(uClayTex0, uvRo + uvRd * nextT).r;
+          if ((g < 0.0) != startedInside) {
+            lo = prevT; hi = nextT; loD = prevG; hiD = g;
+            bracketed = true;
+            break;
+          }
+          prevT = nextT; prevG = g; ft = nextT;
+        }
       }
 
       if (!bracketed) discard;
@@ -1098,7 +1126,7 @@ void main() {
   float aoSca = 1.0;
 
 #ifdef HAS_CLAY
-  const int marchLimit = 128;
+  const int marchLimit = 160;
 #else
   const int marchLimit = 96;
 #endif
@@ -1170,8 +1198,8 @@ void main() {
         float stride = max(abs(d) * 0.85, eps * 0.85);
 #ifdef HAS_CLAY
         if (tmpClayStep > 0.0 && abs(d) <= 8.01 * tmpClayStep) {
-          float minNear = tmpClayStep * (0.18 + float(iter) * 0.005);
-          stride = clamp(abs(d) * 0.70, minNear, tmpClayStep * 3.5);
+          float minNear = tmpClayStep * (0.18 + float(iter) * 0.008);
+          stride = clamp(abs(d) * 0.70, minNear, tmpClayStep * 3.0);
         }
 #endif
         t = min(t + stride, tEnd);

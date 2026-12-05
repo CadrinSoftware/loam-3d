@@ -1415,6 +1415,11 @@ function renormalizeGrabBox(vol, box, startData, applyTaubin, filterWeight) {
         let dOut = d0;
         if (gLen > 1.12) {
           dOut = d0 / Math.min(gLen, 3.8);
+          // Never depress a positive air voxel below its smallest positive neighbor (prevents phantom mid-air SDF trenches!)
+          if (d0 > 0) {
+            const minN = Math.min(xp, xm, yp, ym, zp, zm);
+            if (minN > 0 && dOut < minN) dOut = Math.min(d0, minN);
+          }
         }
         const filtered = clamp(dOut, -clampBand, clampBand);
         data[gyzOff + x] = unfiltered + (filtered - unfiltered) * filterWeight;
@@ -1504,7 +1509,7 @@ export class GrabSession {
     const isPullingIntoAir = (startVal <= h * 2.5) && (
       outDot > 0.10
       || (isThinPart && maxFarAir > h * 0.5)
-      || (dLen > R * 2.5 && maxFarAir > R * 1.1)
+      || (dLen > R * 1.25 && maxFarAir > Math.max(h * 1.5, R * 0.50))
     );
 
     let spineWeight = 0.0;
@@ -1665,6 +1670,13 @@ export class GrabSession {
             const rCore = (coreBaseR + (coreTipR - coreBaseR) * tFrac) * rScale;
             const dCore = Math.sqrt(sEx * sEx + sEy * sEy + sEz * sEz) - rCore;
             val = sminPoly(val, dCore * invDistanceScale, coreSmoothK * spineWeight * invDistanceScale);
+            // Smoothly feather outer positive air shell back to origVal so the Grab capsule boundary
+            // never creates a discontinuous SDF cliff in empty air!
+            if (val > h * 1.25 && origVal > val && spineD2 > R2 * 0.50) {
+              const eU = (spineD2 * invR2 - 0.50) * 2.0;
+              const eW = eU * eU * (3.0 - 2.0 * eU);
+              val += (origVal - val) * eW;
+            }
           }
 
           dst[yzOff + x] = val < -clampBand ? -clampBand : (val > clampBand ? clampBand : val);
@@ -1741,13 +1753,15 @@ export class GrabSession {
           let t1 = (pax1 * dx + pay * dy + paz * dz) * invAb2;
           if (t1 < 0.0) t1 = 0.0; else if (t1 > 1.0) t1 = 1.0;
           const e1x = pax1 - dx * t1, e1y = pay - dy * t1, e1z = paz - dz * t1;
-          const in1 = (e1x * e1x + e1y * e1y + e1z * e1z) < R2;
+          const e1Sq = e1x * e1x + e1y * e1y + e1z * e1z;
+          const in1 = e1Sq < R2;
 
           const pax2 = lx - m0x;
           let t2 = (pax2 * -dx + pay * dy + paz * dz) * invAb2;
           if (t2 < 0.0) t2 = 0.0; else if (t2 > 1.0) t2 = 1.0;
           const e2x = pax2 + dx * t2, e2y = pay - dy * t2, e2z = paz - dz * t2;
-          const in2 = (e2x * e2x + e2y * e2y + e2z * e2z) < R2;
+          const e2Sq = e2x * e2x + e2y * e2y + e2z * e2z;
+          const in2 = e2Sq < R2;
 
           if (!in1 && !in2) continue;
 
@@ -1855,6 +1869,12 @@ export class GrabSession {
             }
             if (dCore < 1e8) {
               val = sminPoly(val, dCore * invDistanceScale, kUse * invDistanceScale);
+              const minESq = e1Sq < e2Sq ? e1Sq : e2Sq;
+              if (val > h * 1.25 && origVal > val && minESq > R2 * 0.50) {
+                const eU = (minESq * invR2 - 0.50) * 2.0;
+                const eW = eU * eU * (3.0 - 2.0 * eU);
+                val += (origVal - val) * eW;
+              }
             }
           }
 

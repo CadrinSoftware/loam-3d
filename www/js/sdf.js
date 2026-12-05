@@ -781,32 +781,64 @@ export function raycastScene(compiledShapes, origin, dir, maxDist = 25) {
   if (visible.length === 0) return null;
 
   let t = 0.02;
-  for (let step = 0; step < 96; step++) {
-    const px = origin[0] + dir[0] * t;
-    const py = origin[1] + dir[1] * t;
-    const pz = origin[2] + dir[2] * t;
-    const d = evalSceneDist(visible, px, py, pz);
-    if (d < 0.004) {
-      let bestId = visible[0].id;
-      let bestDist = Infinity;
-      for (const s of visible) {
-        const sd = Math.abs(evalShapeAt(s, px, py, pz));
-        if (sd < bestDist) {
-          bestDist = sd;
-          bestId = s.id;
+  let prevT = t;
+  let prevD = evalSceneDist(visible, origin[0] + dir[0] * t, origin[1] + dir[1] * t, origin[2] + dir[2] * t);
+  let hitT = -1;
+
+  if (prevD < 0.0025) {
+    hitT = t;
+  } else {
+    for (let step = 0; step < 192; step++) {
+      // Conservative step near surfaces so thin pulled limbs & grazing horns are never overshot
+      const stride = prevD < 0.25 ? Math.max(0.006, prevD * 0.60) : Math.max(0.015, prevD * 0.85);
+      t += stride;
+      if (t > maxDist) break;
+      const px = origin[0] + dir[0] * t;
+      const py = origin[1] + dir[1] * t;
+      const pz = origin[2] + dir[2] * t;
+      const d = evalSceneDist(visible, px, py, pz);
+      if (d <= 0.0025) {
+        if (d < 0 && prevD > 0) {
+          // Exact 6-step secant/bisection root polish onto d == 0 so normals & sculpt dabs never bury inside thin limbs
+          let lo = prevT, hi = t, loD = prevD, hiD = d;
+          for (let k = 0; k < 6; k++) {
+            const w = Math.max(0.15, Math.min(0.85, loD / Math.max(loD - hiD, 1e-12)));
+            const mid = lo + (hi - lo) * w;
+            const md = evalSceneDist(visible, origin[0] + dir[0] * mid, origin[1] + dir[1] * mid, origin[2] + dir[2] * mid);
+            if (Math.abs(md) < 1e-4) { lo = hi = mid; break; }
+            if (md > 0) { lo = mid; loD = md; }
+            else { hi = mid; hiD = md; }
+          }
+          hitT = lo + (hi - lo) * (loD / Math.max(loD - hiD, 1e-12));
+        } else {
+          hitT = t;
         }
+        break;
       }
-      return {
-        hit: [px, py, pz],
-        normal: evalSceneNormal(visible, px, py, pz, 0.005),
-        shapeId: bestId,
-        dist: t
-      };
+      prevT = t;
+      prevD = d;
     }
-    t += Math.max(0.015, d * 0.9);
-    if (t > maxDist) break;
   }
-  return null;
+
+  if (hitT < 0) return null;
+  const px = origin[0] + dir[0] * hitT;
+  const py = origin[1] + dir[1] * hitT;
+  const pz = origin[2] + dir[2] * hitT;
+  let bestId = visible[0].id;
+  let bestDist = Infinity;
+  for (const s of visible) {
+    const sd = Math.abs(evalShapeAt(s, px, py, pz));
+    if (sd < bestDist) {
+      bestDist = sd;
+      bestId = s.id;
+    }
+  }
+  return {
+    hit: [px, py, pz],
+    normal: evalSceneNormal(visible, px, py, pz, 0.005),
+    shapeId: bestId,
+    dist: hitT
+  };
 }
 
 export function raycastShapesDirect(compiledShapes, origin, dir, maxDist = 25) {
