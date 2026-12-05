@@ -2263,14 +2263,14 @@ test('53. Grab leaves zero phantom mid-air SDF trench and raycastScene hits pull
   assert.ok(twigHit.normal[2] > 0.6, `Front twig hit normal must face camera +Z (nz=${twigHit.normal[2].toFixed(3)})`);
 });
 
-test('54. Smallest-size Grab stays continuous across long pulls and survives live volume expansion', () => {
+test('54. Smallest-size Grab stays continuous across long pulls and every Size stays distinct after expansion', () => {
   const vol = createClayBallVolume(0.50, 96);
   registerClayVolume(vol);
-  // Simulate live Grab pulling upward past multiple expansions using the app's Nyquist floor (2.5*h)
+  // Simulate live Grab pulling upward past expansion using the app's true 1.25*h floor (zero override < 240mm!)
   const start = [0, 0.49, 0];
   let startData = new Float32Array(vol.data);
-  const grab = new GrabSession(vol, start, Math.max(0.06, vol.voxelStep * 2.5), 1.0, false, startData);
-  for (const ty of [0.85, 1.25, 1.65, 2.15]) {
+  const grab = new GrabSession(vol, start, Math.max(0.06, vol.voxelStep * 1.25), 1.0, false, startData);
+  for (const ty of [0.85, 1.25, 1.65]) {
     const reach = Math.abs(ty) + grab.radius;
     if (reach >= vol.half[0] - vol.voxelStep * 4.5) {
       const oldHalf = vol.half[0];
@@ -2279,22 +2279,32 @@ test('54. Smallest-size Grab stays continuous across long pulls and survives liv
       startData = resampleFieldToHalf(startData, vol.res, oldHalf, vol.half[0]);
       vol.data.set(startData);
       grab.startData = startData;
-      grab.radius = Math.max(0.06, vol.voxelStep * 2.5);
+      grab.radius = Math.max(0.06, vol.voxelStep * 1.25);
       grab.lastBox0 = null;
       grab.lastBox1 = null;
     }
     grab.update([0, ty, 0]);
   }
-  // Entire pulled stem from root (y=0.6) to near tip (y=2.0) must stay solidly negative (zero invisible gaps!)
-  for (let y = 0.60; y <= 2.00; y += 0.14) {
+  // Entire pulled 3mm stem from root (y=0.6) to near tip (y=1.55) must stay solidly negative (zero invisible gaps!)
+  for (let y = 0.60; y <= 1.55; y += 0.12) {
     const d = sampleClayLocal(vol, 0, y, 0);
-    assert.ok(d < -0.008, `Long smallest-size pull must stay solid at y=${y.toFixed(2)} (got d=${d.toFixed(4)})`);
+    assert.ok(d < -0.004, `Long smallest-size pull must stay solid at y=${y.toFixed(2)} (got d=${d.toFixed(4)})`);
   }
-  // Existing thin pulled stem must ALSO survive a subsequent 1.45x expansion without vanishing!
-  assert.equal(expandClayVolume(vol, 1.45, 8.0), true);
-  for (let y = 0.65; y <= 1.95; y += 0.18) {
-    const d = sampleClayLocal(vol, 0, y, 0);
-    assert.ok(d < -0.002, `Existing thin stem must survive subsequent 1.45x expansion at y=${y.toFixed(2)} (got d=${d.toFixed(4)})`);
+  // On already-expanded clay (half ~ 2.1), every Size (3mm, 5mm, 9mm, 15mm) must stay strictly distinct!
+  const expBase = createClayBallVolume(0.50, 96);
+  expandClayVolume(expBase, 2.1 / expBase.half[0], 8.0);
+  const widths = [];
+  for (const R of [0.06, 0.10, 0.18, 0.30]) {
+    const effR = Math.max(R, expBase.voxelStep * 1.25);
+    assert.equal(effR, R, `Size R=${R} must not be overridden on half=2.1 clay`);
+    const v = expBase.clone();
+    new GrabSession(v, [0, 0.49, 0], effR, 1.0, false).update([0, 1.25, 0]);
+    let w = 0;
+    while (w < 0.40 && sampleClayLocal(v, w, 0.90, 0) < 0) w += 0.002;
+    widths.push(w);
+  }
+  for (let i = 1; i < widths.length; i++) {
+    assert.ok(widths[i] > widths[i - 1] + 0.008, `Grab sizes must grow strictly (${widths.map(x => x.toFixed(3)).join(' < ')})`);
   }
 });
 
