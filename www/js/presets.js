@@ -218,9 +218,8 @@ export const PRESETS = {
   },
 
   keytag: {
-    label: '5-Min Key Tag',
-    tag: 'Guided Starter · Shape, Punch Hole & Export',
-    guided: true,
+    label: 'Key Tag',
+    tag: 'Starter · Key Tag Blank',
     camera: { yaw: 0.48, pitch: 0.56, dist: 2.8, target: [0, 0.14, 0] },
     shapes: () => [
       createShape({

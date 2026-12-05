@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="LOAM 3D" />
-  <meta name="theme-color" content="#0d1018" />
+  <meta name="theme-color" content="#141415" />
   <title>LOAM 3D — Mobile 3D Studio</title>
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="icons/icon.svg" />
@@ -25,7 +25,7 @@
   <!-- Drag-to-Select Marquee Box -->
   <div id="marqueeBox" class="marquee-box hidden"></div>
 
-  <!-- Top Bar — Smoked Quartz Zero: bare left, Liquid Glass 4-mode lens center, 2 orbs right -->
+  <!-- Top Bar — Matte Studio Instrument Header -->
   <header class="topbar">
     <div class="topbar-left">
       <button id="brandStatsBtn" class="brand" title="Tap to show or hide engine stats" aria-label="LOAM — Toggle Engine Stats">LOAM</button>
@@ -34,7 +34,7 @@
         <option value="mug">Coffee Mug</option>
         <option value="sword">Broadsword</option>
         <option value="stand">Phone Stand</option>
-        <option value="keytag">5-Min Key Tag</option>
+        <option value="keytag">Key Tag</option>
         <option value="blank">Blank Start</option>
       </select>
       <button id="undoBtn" class="icon-btn bare-btn" title="Undo (Ctrl+Z)" aria-label="Undo">
@@ -45,7 +45,7 @@
       </button>
     </div>
 
-    <!-- 4-Workspace Liquid Glass Lens (Compact Mode) -->
+    <!-- 4-Workspace Segmented Bar (Compact Mode) -->
     <nav id="workspaceBar" class="ws-lens" aria-label="Workspaces">
       <button type="button" class="ws-btn active" data-ws="scene">Scene</button>
       <button type="button" class="ws-btn" data-ws="poly">Poly</button>
@@ -54,7 +54,7 @@
     </nav>
 
     <div class="topbar-right">
-      <button id="settingsBtn" class="orb-btn" title="Studio Settings &amp; View" aria-label="Settings" aria-expanded="false">
+      <button id="settingsBtn" class="orb-btn" title="Studio Settings" aria-label="Settings" aria-expanded="false">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
       </button>
       <button id="exportOpenBtn" class="orb-btn orb-export" title="Save &amp; Export 3D Model" aria-label="Save &amp; Export">
@@ -63,37 +63,143 @@
     </div>
   </header>
 
-  <!-- Liquid Glass Settings Popover (Dock Layout, Theme, Tool Labels, Shading & Guide) -->
-  <div id="settingsPopover" class="settings-popover hidden" aria-label="Studio Settings">
-    <div class="set-row">
-      <span class="set-lbl">Layout</span>
-      <div class="set-seg" id="dockModeSeg">
-        <button type="button" class="set-opt active" data-dockmode="compact">4-Mode</button>
-        <button type="button" class="set-opt" data-dockmode="classic">Classic Dock</button>
+  <!-- Real Studio Settings Sheet (Viewport, Controls, Sculpt & Performance, Workspace) -->
+  <div id="settingsPopover" class="settings-sheet hidden" role="dialog" aria-label="Studio Settings">
+    <div class="set-header">
+      <div class="set-title-wrap">
+        <span class="set-title">Settings</span>
+        <span class="set-ver">LOAM 3D</span>
       </div>
+      <button id="closeSettingsBtn" type="button" class="mini-btn set-close" aria-label="Close Settings">✕</button>
     </div>
-    <div class="set-row">
-      <span class="set-lbl">Glass</span>
-      <div class="set-seg" id="uiThemeSeg">
-        <button type="button" class="set-opt active" data-uitheme="dark">Quartz</button>
-        <button type="button" class="set-opt" data-uitheme="light">Mist</button>
+
+    <div class="set-scroll">
+      <div class="set-section">
+        <div class="set-section-hdr">Viewport</div>
+        <div class="set-row">
+          <span class="set-lbl">Studio Theme</span>
+          <div class="set-seg" id="uiThemeSeg">
+            <button type="button" class="set-opt active" data-uitheme="carbon">Carbon</button>
+            <button type="button" class="set-opt" data-uitheme="stone">Stone</button>
+            <button type="button" class="set-opt" data-uitheme="paper">Paper</button>
+          </div>
+        </div>
+        <div class="set-row">
+          <span class="set-lbl">Accent</span>
+          <div class="set-swatches" id="uiAccentSeg" role="radiogroup" aria-label="Accent color">
+            <button type="button" class="set-swatch active" data-accent="ivory" title="Bone Ivory" aria-label="Bone Ivory"><span style="background:#efeae1"></span></button>
+            <button type="button" class="set-swatch" data-accent="kiln" title="Kiln Ochre" aria-label="Kiln Ochre"><span style="background:#de8a42"></span></button>
+            <button type="button" class="set-swatch" data-accent="moss" title="Studio Sage" aria-label="Studio Sage"><span style="background:#7db882"></span></button>
+            <button type="button" class="set-swatch" data-accent="signal" title="Signal Clay" aria-label="Signal Clay"><span style="background:#e05a47"></span></button>
+          </div>
+        </div>
+        <div class="set-row">
+          <span class="set-lbl">Shading</span>
+          <div class="set-seg" id="shadeModeSeg">
+            <button type="button" class="set-opt active" data-shade="color">Color</button>
+            <button type="button" class="set-opt" data-shade="clay">Clay</button>
+            <button type="button" class="set-opt" data-shade="normals">Norm</button>
+            <button type="button" class="set-opt" data-shade="bricks">Voxels</button>
+          </div>
+        </div>
+        <div class="set-row">
+          <span class="set-lbl">Camera Lens</span>
+          <div class="set-seg" id="cameraFovSeg">
+            <button type="button" class="set-opt" data-fov="35">35°</button>
+            <button type="button" class="set-opt active" data-fov="45">45°</button>
+            <button type="button" class="set-opt" data-fov="58">58°</button>
+          </div>
+        </div>
+        <div class="set-row">
+          <span class="set-lbl">Floor Grid</span>
+          <button type="button" id="setShowGrid" class="set-switch on" role="switch" aria-checked="true" aria-label="Floor Grid"></button>
+        </div>
+        <div class="set-row">
+          <span class="set-lbl">ViewCube</span>
+          <button type="button" id="setShowViewCube" class="set-switch on" role="switch" aria-checked="true" aria-label="ViewCube"></button>
+        </div>
       </div>
-    </div>
-    <div class="set-row">
-      <span class="set-lbl">Rail</span>
-      <div class="set-seg" id="uiLabelsSeg">
-        <button type="button" class="set-opt active" data-uilabels="0">Icons</button>
-        <button type="button" class="set-opt" data-uilabels="1">Labels</button>
+
+      <div class="set-section">
+        <div class="set-section-hdr">Touch &amp; Controls</div>
+        <div class="set-row set-row-slider">
+          <span class="set-lbl">Orbit Speed</span>
+          <div class="set-slider-wrap">
+            <input id="setOrbitSpeed" type="range" min="0.5" max="2.0" step="0.1" value="1.0" aria-label="Orbit speed" />
+            <strong id="setOrbitSpeedVal">1.0×</strong>
+          </div>
+        </div>
+        <div class="set-row">
+          <span class="set-lbl">Invert Orbit Y</span>
+          <button type="button" id="setInvertY" class="set-switch" role="switch" aria-checked="false" aria-label="Invert Orbit Y"></button>
+        </div>
+        <div class="set-row">
+          <span class="set-lbl">Brush Ring</span>
+          <button type="button" id="setBrushCursor" class="set-switch on" role="switch" aria-checked="true" aria-label="Brush Ring"></button>
+        </div>
+        <div class="set-row">
+          <span class="set-lbl">Magnetic Snap</span>
+          <button type="button" id="setSnapToggle" class="set-switch on" role="switch" aria-checked="true" aria-label="Magnetic Snap"></button>
+        </div>
+        <div class="set-row">
+          <span class="set-lbl">Right-Side Poly Rail</span>
+          <button type="button" id="setRightHandRail" class="set-switch" role="switch" aria-checked="false" aria-label="Right-Side Poly Rail"></button>
+        </div>
       </div>
-    </div>
-    <div class="set-div"></div>
-    <div class="set-actions">
-      <button id="shadeBtn" type="button" class="set-action-btn" title="Switch View Look">View: Color</button>
-      <button id="helpBtn" type="button" class="set-action-btn" title="Quick Guide">Quick Guide</button>
+
+      <div class="set-section">
+        <div class="set-section-hdr">Sculpt &amp; Performance</div>
+        <div class="set-row">
+          <span class="set-lbl">Render Quality</span>
+          <div class="set-seg" id="renderQualSeg">
+            <button type="button" class="set-opt" data-qual="battery">Battery</button>
+            <button type="button" class="set-opt active" data-qual="auto">Auto</button>
+            <button type="button" class="set-opt" data-qual="sharp">Sharp</button>
+          </div>
+        </div>
+        <div class="set-row">
+          <span class="set-lbl">New Clay Grid</span>
+          <div class="set-seg" id="defaultClayResSeg">
+            <button type="button" class="set-opt active" data-clayres="96">96³ Fast</button>
+            <button type="button" class="set-opt" data-clayres="128">128³ Fine</button>
+          </div>
+        </div>
+        <div class="set-row">
+          <span class="set-lbl">FPS &amp; Engine Stats</span>
+          <button type="button" id="setShowStats" class="set-switch" role="switch" aria-checked="false" aria-label="FPS and Engine Stats"></button>
+        </div>
+      </div>
+
+      <div class="set-section">
+        <div class="set-section-hdr">Workspace</div>
+        <div class="set-row">
+          <span class="set-lbl">Dock Layout</span>
+          <div class="set-seg" id="dockModeSeg">
+            <button type="button" class="set-opt active" data-dockmode="compact">4-Mode</button>
+            <button type="button" class="set-opt" data-dockmode="classic">Classic</button>
+          </div>
+        </div>
+        <div class="set-row">
+          <span class="set-lbl">Poly Rail</span>
+          <div class="set-seg" id="uiLabelsSeg">
+            <button type="button" class="set-opt active" data-uilabels="0">Icons</button>
+            <button type="button" class="set-opt" data-uilabels="1">Labels</button>
+          </div>
+        </div>
+        <div class="set-row">
+          <span class="set-lbl">Tool Hints</span>
+          <button type="button" id="setShowHints" class="set-switch" role="switch" aria-checked="false" aria-label="Tool Hints"></button>
+        </div>
+      </div>
+
+      <div class="set-footer">
+        <button id="resetSettingsBtn" type="button" class="set-action-btn">Reset Settings</button>
+        <button id="clearAutosaveBtn" type="button" class="set-action-btn set-danger-btn">Clear Autosave</button>
+      </div>
     </div>
   </div>
 
-  <!-- Glanceable Selected-Part Pill, Action Hint & Optional 5-Min Guide -->
+  <!-- Glanceable Selected-Part Pill & Optional Tool Hint -->
   <div class="hud-left">
     <div id="telemetry" class="telemetry hidden">Starting engine...</div>
     <button id="selectionChip" class="selection-chip" title="Tap to open Style for this part">
@@ -105,13 +211,6 @@
     <div id="lowPolyBanner" class="preview-banner hidden">
       <span id="lowPolyBannerText">Low-Poly Preview</span>
       <button id="exitLowPolyBtn" class="mini-btn">Done</button>
-    </div>
-    <div id="guideBanner" class="guide-banner hidden">
-      <div class="guide-banner-top">
-        <span id="guideStepBadge" class="guide-badge">Step 1/4</span>
-        <button id="guideCloseBtn" class="guide-x" aria-label="Close Guide">✕</button>
-      </div>
-      <div id="guideStepText" class="guide-step-text"></div>
     </div>
   </div>
 
@@ -689,48 +788,6 @@
     <p id="outlineFeedback" role="status"></p>
     <button id="applyOutline" class="guide-cta">Make solid</button>
   </dialog>
-
-  <!-- Beginner Quick-Start Guide Modal -->
-  <div id="helpModal" class="modal-backdrop hidden">
-    <div class="modal-card guide-card">
-      <div class="sheet-title">
-        <span>Welcome to LOAM 3D</span>
-        <button id="closeHelpBtn" class="mini-btn" aria-label="Close">✕</button>
-      </div>
-      <div class="gesture-strip">
-        <div class="g-pill"><strong>1 Finger</strong><span>Spin or edit</span></div>
-        <div class="g-pill"><strong>2 Fingers</strong><span>Zoom &amp; pan</span></div>
-        <div class="g-pill"><strong>Double-Tap</strong><span>Re-center</span></div>
-      </div>
-      <div class="guide-list">
-        <div class="guide-item">
-          <div class="guide-ico">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 5v14M5 12h14"/></svg>
-          </div>
-          <div><strong>Build &amp; Carve Fast</strong><span>Tap <b>+ Add</b> for shapes, curves, holes, or 3D <b>Spin</b> forms</span></div>
-        </div>
-        <div class="guide-item">
-          <div class="guide-ico">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v18M3 12h18"/><path d="M9.5 5.5L12 3l2.5 2.5"/></svg>
-          </div>
-          <div><strong>Thumb-Friendly Editing</strong><span>Drag anywhere to Move, Size, or Turn — never blocked by your finger</span></div>
-        </div>
-        <div class="guide-item">
-          <div class="guide-ico">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 18h16"/></svg>
-          </div>
-          <div><strong>Print or Game Ready</strong><span>Save watertight <b>.STL</b> (mm) or <b>Low-Poly .GLB</b> with colors</span></div>
-        </div>
-      </div>
-      <div class="guide-actions">
-        <button id="startKeyTagBtn" class="guide-cta">Start 5-Min Key Tag Guide</button>
-        <div class="guide-sub-row">
-          <button id="startModelingBtn" class="guide-cta-sec">Explore Studio</button>
-          <button id="startBlankBtn" class="guide-cta-sec">Start Blank</button>
-        </div>
-      </div>
-    </div>
-  </div>
 
   <!-- Save & Export Modal -->
   <div id="exportModal" class="modal-backdrop hidden">

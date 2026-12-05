@@ -48,17 +48,26 @@ export class ViewCube {
     this._projectedFaces = [];
     this._basis = null;
     this._lastRenderKey = '';
+    this.theme = 'carbon';
     this.lightTheme = false;
+    this.accentHex = '#efeae1';
 
     this._bindEvents();
   }
 
-  setLightTheme(isLight) {
-    const next = !!isLight;
-    if (this.lightTheme === next) return;
-    this.lightTheme = next;
+  setTheme(theme, accentHex = null) {
+    const next = theme === 'paper' ? 'paper' : (theme === 'stone' ? 'stone' : 'carbon');
+    const nextAccent = accentHex || this.accentHex;
+    if (this.theme === next && this.accentHex === nextAccent) return;
+    this.theme = next;
+    this.lightTheme = next === 'paper';
+    this.accentHex = nextAccent;
     this._lastRenderKey = '';
     this.render(this.yaw, this.pitch);
+  }
+
+  setLightTheme(isLight) {
+    this.setTheme(isLight ? 'paper' : 'carbon');
   }
 
   _cameraBasis(yaw, pitch) {
@@ -244,33 +253,30 @@ export class ViewCube {
     const scale = size * 0.265;
     const b = this._cameraBasis(yaw, pitch);
     this._basis = b;
-    const light = !!this.lightTheme;
+    const theme = this.theme || (this.lightTheme ? 'paper' : 'carbon');
+    const isPaper = theme === 'paper';
+    const isStone = theme === 'stone';
+    const accent = this.accentHex || (isPaper ? '#1e1d1b' : '#efeae1');
 
-    // Liquid Glass optical orb halo behind cube
-    const grad = ctx.createLinearGradient(cx - size * 0.35, cy - size * 0.4, cx + size * 0.35, cy + size * 0.42);
-    if (light) {
-      grad.addColorStop(0, 'rgba(255, 255, 255, 0.78)');
-      grad.addColorStop(0.55, 'rgba(232, 239, 248, 0.48)');
-      grad.addColorStop(1, 'rgba(255, 255, 255, 0.62)');
-    } else {
-      grad.addColorStop(0, 'rgba(255, 255, 255, 0.14)');
-      grad.addColorStop(0.52, 'rgba(22, 28, 42, 0.38)');
-      grad.addColorStop(1, 'rgba(130, 170, 230, 0.10)');
-    }
+    // Matte studio instrument ring behind cube (zero blue cast)
     ctx.beginPath();
     ctx.arc(cx, cy, size * 0.46, 0, Math.PI * 2);
-    ctx.fillStyle = grad;
+    ctx.fillStyle = isPaper
+      ? 'rgba(246, 244, 239, 0.84)'
+      : (isStone ? 'rgba(54, 52, 49, 0.78)' : 'rgba(24, 24, 26, 0.80)');
     ctx.fill();
-    ctx.strokeStyle = light ? 'rgba(255, 255, 255, 0.92)' : 'rgba(255, 255, 255, 0.22)';
+    ctx.strokeStyle = isPaper
+      ? 'rgba(22, 20, 18, 0.14)'
+      : 'rgba(255, 255, 255, 0.12)';
     ctx.lineWidth = 1;
     ctx.stroke();
 
     // Depth-sorted X/Y/Z orientation triad hugging the (-1,-1,-1) cube corner
     const origin = this._project([-1.14, -1.14, -1.14], b, cx, cy, scale);
     const axisSegs = [
-      { end: this._project([-0.38, -1.14, -1.14], b, cx, cy, scale), col: 'rgba(234, 90, 79, 0.88)' },
-      { end: this._project([-1.14, -0.38, -1.14], b, cx, cy, scale), col: 'rgba(85, 196, 112, 0.88)' },
-      { end: this._project([-1.14, -1.14, -0.38], b, cx, cy, scale), col: 'rgba(74, 156, 246, 0.88)' }
+      { end: this._project([-0.38, -1.14, -1.14], b, cx, cy, scale), col: 'rgba(218, 88, 76, 0.86)' },
+      { end: this._project([-1.14, -0.38, -1.14], b, cx, cy, scale), col: 'rgba(104, 186, 118, 0.86)' },
+      { end: this._project([-1.14, -1.14, -0.38], b, cx, cy, scale), col: 'rgba(138, 152, 166, 0.86)' }
     ];
     const drawAxes = frontPass => {
       for (const ax of axisSegs) {
@@ -313,27 +319,28 @@ export class ViewCube {
       ctx.lineTo(pts[3][0], pts[3][1]);
       ctx.closePath();
 
-      const shade = 0.72 + 0.36 * nz;
-      if (light) {
-        const v = Math.round(216 + 34 * nz);
+      const shade = 0.72 + 0.34 * nz;
+      if (isPaper) {
+        const v = Math.round(218 + 30 * nz);
         ctx.fillStyle = isHover
-          ? 'rgba(56, 130, 246, 0.28)'
-          : `rgba(${v}, ${Math.min(255, v + 4)}, ${Math.min(255, v + 10)}, 0.86)`;
+          ? 'rgba(30, 29, 27, 0.16)'
+          : `rgba(${v}, ${v - 2}, ${v - 5}, 0.92)`;
+      } else if (isStone) {
+        const v = Math.round(62 + 34 * nz);
+        ctx.fillStyle = isHover
+          ? 'rgba(239, 234, 225, 0.26)'
+          : `rgba(${v + 2}, ${v}, ${v - 2}, 0.88)`;
       } else {
-        const [tr, tg, tb] = face.tint;
-        // Cool smoked quartz obsidian-slate tint instead of muddy warm brown
-        const r = Math.round((tr * 0.62 + 12) * shade);
-        const g = Math.round((tg * 0.72 + 15) * shade);
-        const bl = Math.round((tb * 0.94 + 24) * shade);
+        const base = Math.round((34 + 22 * nz) * shade);
         ctx.fillStyle = isHover
-          ? 'rgba(138, 198, 255, 0.34)'
-          : `rgba(${r}, ${g}, ${bl}, 0.78)`;
+          ? 'rgba(239, 234, 225, 0.24)'
+          : `rgba(${base}, ${base}, ${base + 1}, 0.90)`;
       }
       ctx.fill();
 
       ctx.strokeStyle = isHover
-        ? (light ? 'rgba(37, 99, 235, 0.85)' : 'rgba(168, 214, 255, 0.92)')
-        : (light ? 'rgba(15, 23, 42, 0.18)' : 'rgba(255, 255, 255, 0.24)');
+        ? accent
+        : (isPaper ? 'rgba(22, 20, 18, 0.22)' : 'rgba(255, 255, 255, 0.18)');
       ctx.lineWidth = 1;
       ctx.lineJoin = 'round';
       ctx.stroke();
@@ -353,14 +360,14 @@ export class ViewCube {
         ctx.textBaseline = 'middle';
         const alpha = Math.min(0.95, (nz - 0.16) * 1.35).toFixed(2);
         ctx.fillStyle = isHover
-          ? (light ? '#2563eb' : '#a8d6ff')
-          : (light ? `rgba(15, 23, 42, ${alpha})` : `rgba(240, 246, 255, ${alpha})`);
+          ? accent
+          : (isPaper ? `rgba(22, 20, 18, ${alpha})` : `rgba(238, 236, 232, ${alpha})`);
         ctx.fillText(face.label, 0, 0.5);
         ctx.restore();
       }
     }
 
-    // Highlight hovered edge or 3/4 corner with a crisp crystal dot
+    // Highlight hovered edge or 3/4 corner with a crisp dot
     if (this.hoverZone && this.hoverZone.kind !== 'face') {
       const f = FACES.find(x => x.id === this.hoverZone.faceId);
       if (f) {
@@ -370,7 +377,7 @@ export class ViewCube {
         const hp = this._project([hx, hy, hz], b, cx, cy, scale);
         ctx.beginPath();
         ctx.arc(hp[0], hp[1], 3.2, 0, Math.PI * 2);
-        ctx.fillStyle = light ? '#2563eb' : '#9ed0ff';
+        ctx.fillStyle = accent;
         ctx.fill();
       }
     }

@@ -115,9 +115,27 @@ const SWATCH_COLORS = [
 
 const PREVIEW_VOXEL = 0.056;
 const CRISP_VOXEL = 0.020; // Smart-budgeted ultra-crisp resolution (auto-scales cleanly on large scenes via computeBudgetVoxelSize!)
-const GUIDE_SEEN_KEY = 'loam3d_guide_seen_v1';
 const STORAGE_KEY = 'loam3d_workspace_v1';
-const UI_PREFS_KEY = 'loam3d_ui_prefs_v1';
+const UI_PREFS_KEY = 'loam3d_ui_prefs_v2';
+const DEFAULT_UI_PREFS = Object.freeze({
+  dockMode: 'compact',
+  uiTheme: 'carbon',     // 'carbon' | 'stone' | 'paper'
+  accent: 'ivory',       // 'ivory' | 'kiln' | 'moss' | 'signal'
+  shading: 'color',      // 'color' | 'clay' | 'normals' | 'bricks'
+  cameraFov: 45,         // 35 | 45 | 58
+  showGrid: true,
+  showViewCube: true,
+  orbitSpeed: 1.0,       // 0.5 .. 2.0
+  invertOrbitY: false,
+  showBrushCursor: true,
+  snap: true,
+  rightHandRail: false,
+  renderQuality: 'auto', // 'battery' | 'auto' | 'sharp'
+  defaultClayRes: 96,    // 96 | 128
+  showStats: false,
+  railLabels: false,
+  showHints: false
+});
 
 class LoamApp {
   constructor() {
@@ -196,16 +214,12 @@ class LoamApp {
     this.redoStack = [];
     this.projectsStore = this._readWorkspaceStore();
 
-    // 5-Minute Guided Key Tag progress flags
-    this.guideActive = false;
-    this.guideFlags = { holed: false, styled: false, saved: false, exported: false };
-
     this.camera = {
       yaw: 0.45,
       pitch: 0.25,
       dist: 3.5,
       target: [0, 0.85, 0],
-      fov: 42 * Math.PI / 180,
+      fov: 45 * Math.PI / 180,
       eye: [0, 1.5, 3.5]
     };
 
@@ -247,62 +261,172 @@ class LoamApp {
     document.getElementById('presetSelect').value = lastKey;
     this.switchProject(lastKey, true);
     this._startLoop();
-
-    // First-visit beginner Quick-Start modal (skip if user already has saved edits)
-    try {
-      const hasSaved = Object.keys(this.projectsStore.projects || {}).length > 0;
-      if (!localStorage.getItem(GUIDE_SEEN_KEY) && !hasSaved) {
-        document.getElementById('helpModal').classList.remove('hidden');
-      }
-    } catch {}
   }
 
-  // ---------- UI Preferences (4-Mode vs Classic Dock, Smoked Quartz vs Studio Mist, Rail Labels) ----------
+  // ---------- Studio Settings & Preferences ----------
   _readUiPrefs() {
     try {
       const raw = localStorage.getItem(UI_PREFS_KEY);
       if (raw) {
         const p = JSON.parse(raw);
         if (p && typeof p === 'object') {
+          const validTheme = p.uiTheme === 'stone' || p.uiTheme === 'paper' ? p.uiTheme : 'carbon';
+          const validAccent = ['ivory', 'kiln', 'moss', 'signal'].includes(p.accent) ? p.accent : 'ivory';
+          const validShade = ['color', 'clay', 'normals', 'bricks'].includes(p.shading) ? p.shading : 'color';
+          const validFov = [35, 45, 58].includes(Number(p.cameraFov)) ? Number(p.cameraFov) : 45;
+          const validQual = ['battery', 'auto', 'sharp'].includes(p.renderQuality) ? p.renderQuality : 'auto';
+          const validClayRes = Number(p.defaultClayRes) === 128 ? 128 : 96;
           return {
+            ...DEFAULT_UI_PREFS,
             dockMode: p.dockMode === 'classic' ? 'classic' : 'compact',
-            uiTheme: p.uiTheme === 'light' ? 'light' : 'dark',
-            railLabels: !!p.railLabels
+            uiTheme: validTheme,
+            accent: validAccent,
+            shading: validShade,
+            cameraFov: validFov,
+            showGrid: p.showGrid !== false,
+            showViewCube: p.showViewCube !== false,
+            orbitSpeed: clamp(Number(p.orbitSpeed) || 1.0, 0.5, 2.0),
+            invertOrbitY: !!p.invertOrbitY,
+            showBrushCursor: p.showBrushCursor !== false,
+            snap: p.snap !== false,
+            rightHandRail: !!p.rightHandRail,
+            renderQuality: validQual,
+            defaultClayRes: validClayRes,
+            showStats: !!p.showStats,
+            railLabels: !!p.railLabels,
+            showHints: !!p.showHints
           };
         }
       }
     } catch {}
-    return { dockMode: 'compact', uiTheme: 'dark', railLabels: false };
+    return { ...DEFAULT_UI_PREFS };
   }
 
   _saveUiPrefs() {
     try { localStorage.setItem(UI_PREFS_KEY, JSON.stringify(this.uiPrefs)); } catch {}
   }
 
+  _setSwitchUi(id, on) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.classList.toggle('on', !!on);
+    el.setAttribute('aria-checked', on ? 'true' : 'false');
+  }
+
+  _syncRangeFill(el) {
+    if (!el || el.type !== 'range') return;
+    const min = parseFloat(el.min || '0');
+    const max = parseFloat(el.max || '100');
+    const val = parseFloat(el.value || '0');
+    const pct = max > min ? clamp(((val - min) / (max - min)) * 100, 0, 100) : 0;
+    el.style.setProperty('--range-pct', `${pct.toFixed(1)}%`);
+  }
+
+  _applyShadingPref(rebuildBricks = false) {
+    const mode = this.uiPrefs.shading || 'color';
+    if (this.renderer) {
+      this.renderer.shadingMode = mode === 'clay' ? 1 : (mode === 'normals' ? 2 : 0);
+      const wantBricks = mode === 'bricks';
+      const bricksChanged = this.renderer.showBricks !== wantBricks;
+      this.renderer.showBricks = wantBricks;
+      if (rebuildBricks && bricksChanged) this._rebuildScene(CRISP_VOXEL, wantBricks);
+      this.renderer.markDirty();
+    }
+    document.querySelectorAll('#shadeModeSeg [data-shade]').forEach(b => {
+      b.classList.toggle('active', b.dataset.shade === mode);
+    });
+  }
+
   _applyUiPrefs() {
-    const isCompact = this.uiPrefs.dockMode !== 'classic';
-    const isLight = this.uiPrefs.uiTheme === 'light';
-    const showLabels = !!this.uiPrefs.railLabels;
+    const prefs = this.uiPrefs;
+    const isCompact = prefs.dockMode !== 'classic';
+    const theme = prefs.uiTheme || 'carbon';
+    const isPaper = theme === 'paper';
+    const isStone = theme === 'stone';
+    const accent = prefs.accent || 'ivory';
+    const showLabels = !!prefs.railLabels;
 
     document.body.classList.toggle('ui-compact', isCompact);
-    document.body.classList.toggle('theme-light', isLight);
+    document.body.classList.toggle('theme-light', isPaper);
+    document.body.classList.toggle('theme-stone', isStone);
     document.body.classList.toggle('ui-labels', showLabels);
+    document.body.classList.toggle('rail-right', !!prefs.rightHandRail);
+    document.body.classList.toggle('show-hints', !!prefs.showHints);
+    document.body.dataset.accent = accent;
 
+    const themeColors = { carbon: '#141415', stone: '#363431', paper: '#eceae4' };
     const metaTheme = document.querySelector('meta[name="theme-color"]');
-    if (metaTheme) metaTheme.setAttribute('content', isLight ? '#dce4ef' : '#0c0f17');
+    if (metaTheme) metaTheme.setAttribute('content', themeColors[theme] || '#141415');
 
-    this.renderer?.setLightTheme(isLight);
-    this.viewCube?.setLightTheme(isLight);
+    const accentHexMap = isPaper
+      ? { ivory: '#1c1b19', kiln: '#b85d19', moss: '#3a7a42', signal: '#c43b2a' }
+      : { ivory: '#efeae1', kiln: '#de8a42', moss: '#7db882', signal: '#e05a47' };
+    const accentHex = accentHexMap[accent] || accentHexMap.ivory;
 
+    this.renderer?.setTheme(theme);
+    this.renderer?.setShowGrid(prefs.showGrid !== false);
+    this.viewCube?.setTheme(theme, accentHex);
+
+    const viewCubeWrap = document.getElementById('viewCube')?.parentElement;
+    if (viewCubeWrap) viewCubeWrap.classList.toggle('viewcube-hidden', prefs.showViewCube === false);
+
+    // Camera Lens FOV
+    const fovDeg = [35, 45, 58].includes(Number(prefs.cameraFov)) ? Number(prefs.cameraFov) : 45;
+    this.camera.fov = fovDeg * Math.PI / 180;
+    this.renderer?.markDirty();
+
+    // Sync Snap & Engine Stats
+    this.snap = prefs.snap !== false;
+    document.getElementById('snapBtn')?.classList.toggle('active', this.snap);
+    this.showStats = !!prefs.showStats;
+    document.getElementById('telemetry')?.classList.toggle('hidden', !this.showStats);
+    document.getElementById('brandStatsBtn')?.classList.toggle('stats-on', this.showStats);
+
+    // Render quality (DPR cap)
+    this._handleResize();
+
+    // Sync Settings Sheet controls
     document.querySelectorAll('#dockModeSeg [data-dockmode]').forEach(b => {
       b.classList.toggle('active', b.dataset.dockmode === (isCompact ? 'compact' : 'classic'));
     });
     document.querySelectorAll('#uiThemeSeg [data-uitheme]').forEach(b => {
-      b.classList.toggle('active', b.dataset.uitheme === (isLight ? 'light' : 'dark'));
+      b.classList.toggle('active', b.dataset.uitheme === theme);
+    });
+    document.querySelectorAll('#uiAccentSeg [data-accent]').forEach(b => {
+      b.classList.toggle('active', b.dataset.accent === accent);
+    });
+    document.querySelectorAll('#cameraFovSeg [data-fov]').forEach(b => {
+      b.classList.toggle('active', Number(b.dataset.fov) === fovDeg);
+    });
+    document.querySelectorAll('#renderQualSeg [data-qual]').forEach(b => {
+      b.classList.toggle('active', b.dataset.qual === (prefs.renderQuality || 'auto'));
+    });
+    document.querySelectorAll('#defaultClayResSeg [data-clayres]').forEach(b => {
+      b.classList.toggle('active', Number(b.dataset.clayres) === (prefs.defaultClayRes === 128 ? 128 : 96));
     });
     document.querySelectorAll('#uiLabelsSeg [data-uilabels]').forEach(b => {
       b.classList.toggle('active', (b.dataset.uilabels === '1') === showLabels);
     });
+    this._applyShadingPref(false);
+
+    const orbitSlider = document.getElementById('setOrbitSpeed');
+    const orbitVal = document.getElementById('setOrbitSpeedVal');
+    const sp = clamp(Number(prefs.orbitSpeed) || 1.0, 0.5, 2.0);
+    if (orbitSlider) {
+      orbitSlider.value = sp.toFixed(1);
+      this._syncRangeFill(orbitSlider);
+    }
+    if (orbitVal) orbitVal.textContent = `${sp.toFixed(1)}×`;
+
+    this._setSwitchUi('setShowGrid', prefs.showGrid !== false);
+    this._setSwitchUi('setShowViewCube', prefs.showViewCube !== false);
+    this._setSwitchUi('setInvertY', !!prefs.invertOrbitY);
+    this._setSwitchUi('setBrushCursor', prefs.showBrushCursor !== false);
+    this._setSwitchUi('setSnapToggle', this.snap);
+    this._setSwitchUi('setRightHandRail', !!prefs.rightHandRail);
+    this._setSwitchUi('setShowStats', this.showStats);
+    this._setSwitchUi('setShowHints', !!prefs.showHints);
+
     if (showLabels) this._hideRailWhisper();
   }
 
@@ -320,7 +444,13 @@ class LoamApp {
     if (!text) return;
     const rect = btn.getBoundingClientRect();
     el.textContent = text;
-    el.style.left = `${Math.round(rect.right + 10)}px`;
+    if (this.uiPrefs.rightHandRail) {
+      el.style.left = 'auto';
+      el.style.right = `${Math.round(window.innerWidth - rect.left + 10)}px`;
+    } else {
+      el.style.right = 'auto';
+      el.style.left = `${Math.round(rect.right + 10)}px`;
+    }
     el.style.top = `${Math.round(rect.top + rect.height * 0.5)}px`;
     el.classList.remove('hidden');
     if (this._railWhisperTimer) clearTimeout(this._railWhisperTimer);
@@ -384,7 +514,6 @@ class LoamApp {
       },
       undoStack: this.undoStack.slice(-40),
       redoStack: this.redoStack.slice(-40),
-      guideFlags: { ...this.guideFlags },
       checkpoints: (previous?.checkpoints || []).slice(0, 10),
       ...(previous?.importFileKey && { importFileKey: previous.importFileKey }),
       updatedAt: Date.now()
@@ -431,14 +560,12 @@ class LoamApp {
     const oldShapes = previous?.shapes || preset.shapes();
     const before = JSON.stringify({
       shapes: oldShapes,
-      selectedIds: previous?.selectedIds || (oldShapes[0] ? [oldShapes[0].id] : []),
-      guideFlags: previous?.guideFlags || { holed: false, styled: false, saved: false, exported: false }
+      selectedIds: previous?.selectedIds || (oldShapes[0] ? [oldShapes[0].id] : [])
     });
     projects[key] = {
       shapes: imported.shapes,
       selectedIds: imported.shapes[0] ? [imported.shapes[0].id] : [],
       camera: { ...preset.camera, ...previous?.camera, ...imported.camera },
-      guideFlags: imported.guideFlags,
       undoStack: [...(previous?.undoStack || []), before].slice(-40),
       redoStack: [], checkpoints: previous?.checkpoints || [],
       importFileKey: imported.fileKey, updatedAt: Date.now()
@@ -498,7 +625,6 @@ class LoamApp {
         this.camera.dist = preset.camera.dist;
         this.camera.target = [...preset.camera.target];
       }
-      this.guideFlags = saved.guideFlags ? { holed: false, styled: false, saved: false, exported: false, ...saved.guideFlags } : { holed: false, styled: false, saved: false, exported: false };
     } else {
       this.shapes = ensureUniqueShapeIds(preset.shapes());
       this.selectedIds = new Set(this.shapes[0] ? [this.shapes[0].id] : []);
@@ -508,10 +634,8 @@ class LoamApp {
       this.camera.pitch = preset.camera.pitch;
       this.camera.dist = preset.camera.dist;
       this.camera.target = [...preset.camera.target];
-      this.guideFlags = { holed: false, styled: false, saved: false, exported: false };
     }
 
-    this.guideActive = !!preset.guided;
     this._disableSliceView();
     this._updateCameraEye();
     this._updateUndoButtons();
@@ -520,7 +644,6 @@ class LoamApp {
     this._syncInspector();
     this._updatePolyUi();
     this._updateModeBanner();
-    this._updateGuideBanner();
 
     if (this.projectsStore.activeKey !== key) {
       this.projectsStore.activeKey = key;
@@ -543,7 +666,6 @@ class LoamApp {
     this.camera.pitch = preset.camera.pitch;
     this.camera.dist = preset.camera.dist;
     this.camera.target = [...preset.camera.target];
-    this.guideFlags = { holed: false, styled: false, saved: false, exported: false };
     this._disableSliceView();
     this._updateCameraEye();
     this._rebuildScene(CRISP_VOXEL, true);
@@ -551,7 +673,6 @@ class LoamApp {
     this._syncInspector();
     this._updatePolyUi();
     this._updateModeBanner();
-    this._updateGuideBanner();
     this._persistCurrentProject();
     document.getElementById('exportModal').classList.add('hidden');
     this._toast(`Reset ${preset.label} to starter`);
@@ -576,48 +697,6 @@ class LoamApp {
     if (id) this.selectedIds.add(id);
     this._syncInspector();
     this._updateModeBanner();
-  }
-
-  // ---------- 5-Minute Guided Key Tag Tracker ----------
-  _markGuide(flag) {
-    if (!this.guideActive) return;
-    if (!this.guideFlags[flag]) {
-      this.guideFlags[flag] = true;
-      this._updateGuideBanner();
-      this._persistCurrentProject();
-    }
-  }
-
-  _updateGuideBanner() {
-    const el = document.getElementById('guideBanner');
-    const isSceneTool = this.tool !== 'sculpt' && this.tool !== 'poly' && this.tool !== 'tube';
-    if (!this.guideActive || !isSceneTool) {
-      el.classList.add('hidden');
-      return;
-    }
-    el.classList.remove('hidden');
-    const badge = document.getElementById('guideStepBadge');
-    const text = document.getElementById('guideStepText');
-
-    // Auto-detect through-hole step if any visible Carve shape exists
-    if (this.shapes.some(s => s.visible && s.op === 'cut')) this.guideFlags.holed = true;
-
-    const steps = [
-      { key: 'holed',    prompt: 'Tap + Add → Carve to punch a key-ring hole, then drag to place it.' },
-      { key: 'styled',   prompt: 'Open Style to pick your color or Round Edge, or drag Size to resize.' },
-      { key: 'saved',    prompt: 'Tap Save → Save (.loam) so you can reopen your editable key tag.' },
-      { key: 'exported', prompt: 'Tap .STL (3D print) or .GLB (apps/games) to export your finished tag!' }
-    ];
-    const doneCount = steps.filter(s => this.guideFlags[s.key]).length;
-    const next = steps.find(s => !this.guideFlags[s.key]);
-
-    if (next) {
-      badge.textContent = `Key Tag · Step ${doneCount + 1} / 4`;
-      text.textContent = next.prompt;
-    } else {
-      badge.textContent = 'Key Tag Complete ✓';
-      text.textContent = 'You punched, styled, saved, and exported a watertight 3D key tag!';
-    }
   }
 
   // ---------- Camera Math ----------
@@ -664,7 +743,7 @@ class LoamApp {
 
   // ---------- Undo / Redo ----------
   _snapshot() {
-    return JSON.stringify({ shapes: this.shapes, selectedIds: [...this.selectedIds], guideFlags: this.guideFlags });
+    return JSON.stringify({ shapes: this.shapes, selectedIds: [...this.selectedIds] });
   }
 
   _pushUndo() {
@@ -770,7 +849,6 @@ class LoamApp {
     const state = JSON.parse(ref);
     from.pop();
     to.push(this._snapshot());
-    if (state.guideFlags) this.guideFlags = state.guideFlags;
     this.shapes = ensureUniqueShapeIds(state.shapes.map(s => createShape(s)));
     this.selectedIds = new Set(state.selectedIds || []);
     this.polyModal = null;
@@ -783,7 +861,6 @@ class LoamApp {
     this._updateUndoButtons();
     this._persistCurrentProject();
     this._toast(redo ? 'Redid step' : 'Undid last step');
-    this._updateGuideBanner();
   }
 
   _writeEditedClay(vol, retry = true) {
@@ -1128,7 +1205,6 @@ class LoamApp {
 
     this._updateSculptUi();
     this._updatePolyUi();
-    this._updateGuideBanner();
     this._updateModeBanner();
     this._updateFabPosition();
   }
@@ -1494,9 +1570,9 @@ class LoamApp {
     // Tap LOAM badge to toggle optional developer performance stats (clean by default for beginners!)
     const brandBtn = document.getElementById('brandStatsBtn');
     brandBtn.addEventListener('click', () => {
-      this.showStats = !this.showStats;
-      document.getElementById('telemetry').classList.toggle('hidden', !this.showStats);
-      brandBtn.classList.toggle('stats-on', this.showStats);
+      this.uiPrefs.showStats = !this.uiPrefs.showStats;
+      this._saveUiPrefs();
+      this._applyUiPrefs();
     });
 
     // Tap top-left Selected-Part Chip to jump straight into Style
@@ -1507,35 +1583,13 @@ class LoamApp {
     document.getElementById('undoBtn').addEventListener('click', () => this.undo());
     document.getElementById('redoBtn').addEventListener('click', () => this.redo());
 
-    const closeHelp = () => {
-      document.getElementById('helpModal').classList.add('hidden');
-      try { localStorage.setItem(GUIDE_SEEN_KEY, '1'); } catch {}
-    };
-    document.getElementById('helpBtn').addEventListener('click', () => {
-      this._closePopovers();
-      document.getElementById('helpModal').classList.remove('hidden');
-    });
-    document.getElementById('closeHelpBtn').addEventListener('click', closeHelp);
-    document.getElementById('startModelingBtn').addEventListener('click', closeHelp);
-    document.getElementById('startBlankBtn').addEventListener('click', () => {
-      closeHelp();
-      this.switchProject('blank', false);
-    });
-    document.getElementById('startKeyTagBtn').addEventListener('click', () => {
-      closeHelp();
-      this.switchProject('keytag', false);
-      this.guideActive = true;
-      this._updateGuideBanner();
-    });
-    document.getElementById('guideCloseBtn').addEventListener('click', () => {
-      this.guideActive = false;
-      this._updateGuideBanner();
-    });
-    document.getElementById('helpModal').addEventListener('click', e => {
-      if (e.target.id === 'helpModal') closeHelp();
+    // Keep custom matte range slider fill bars synced across the entire UI
+    document.querySelectorAll('input[type="range"]').forEach(el => this._syncRangeFill(el));
+    document.addEventListener('input', e => {
+      if (e.target && e.target.type === 'range') this._syncRangeFill(e.target);
     });
 
-    // 4-Mode Workspace Lens (Scene | Poly | Sculpt | Draw) + Compact Scene Mini-Bar
+    // 4-Mode Workspace Bar (Scene | Poly | Sculpt | Draw) + Compact Scene Mini-Bar
     document.querySelectorAll('#workspaceBar [data-ws]').forEach(btn => {
       btn.addEventListener('click', () => {
         const ws = btn.dataset.ws;
@@ -1554,7 +1608,7 @@ class LoamApp {
       else this._closePanels();
     });
 
-    // Liquid Glass Settings Popover (Dock Layout, Smoked Quartz / Studio Mist Theme, Rail Labels)
+    // Real Studio Settings Sheet (Viewport, Touch & Controls, Sculpt & Performance, Workspace)
     const settingsBtn = document.getElementById('settingsBtn');
     const settingsPop = document.getElementById('settingsPopover');
     settingsBtn?.addEventListener('click', e => {
@@ -1563,26 +1617,122 @@ class LoamApp {
       const opening = settingsPop.classList.contains('hidden');
       this._closePopovers();
       if (opening) {
+        this._applyUiPrefs();
         settingsPop.classList.remove('hidden');
+        const sc = settingsPop.querySelector('.set-scroll');
+        if (sc) sc.scrollTop = 0;
         settingsBtn.classList.add('active');
         settingsBtn.setAttribute('aria-expanded', 'true');
         document.body.classList.add('settings-open');
       }
+    });
+    document.getElementById('closeSettingsBtn')?.addEventListener('click', () => this._closePopovers());
+
+    document.querySelectorAll('#uiThemeSeg [data-uitheme]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        this.uiPrefs.uiTheme = btn.dataset.uitheme;
+        this._saveUiPrefs();
+        this._applyUiPrefs();
+        const names = { carbon: 'Carbon dark studio', stone: 'Stone neutral turntable', paper: 'Paper daylight studio' };
+        this._toast(names[this.uiPrefs.uiTheme] || 'Theme updated');
+      });
+    });
+    document.querySelectorAll('#uiAccentSeg [data-accent]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        this.uiPrefs.accent = btn.dataset.accent;
+        this._saveUiPrefs();
+        this._applyUiPrefs();
+      });
+    });
+    document.querySelectorAll('#shadeModeSeg [data-shade]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        this.uiPrefs.shading = btn.dataset.shade;
+        this._saveUiPrefs();
+        this._applyShadingPref(true);
+        const labels = { color: 'Studio Color view', clay: 'Sculpt Clay view', normals: 'Surface Normals view', bricks: 'Sparse Voxel Grid view' };
+        this._toast(labels[this.uiPrefs.shading] || 'Shading updated');
+      });
+    });
+    document.querySelectorAll('#cameraFovSeg [data-fov]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        this.uiPrefs.cameraFov = Number(btn.dataset.fov) || 45;
+        this._saveUiPrefs();
+        this._applyUiPrefs();
+        this._toast(`Camera lens ${this.uiPrefs.cameraFov}°`);
+      });
+    });
+    document.getElementById('setShowGrid')?.addEventListener('click', () => {
+      this.uiPrefs.showGrid = !this.uiPrefs.showGrid;
+      this._saveUiPrefs();
+      this._applyUiPrefs();
+      this._toast(this.uiPrefs.showGrid ? 'Floor grid ON' : 'Floor grid OFF');
+    });
+    document.getElementById('setShowViewCube')?.addEventListener('click', () => {
+      this.uiPrefs.showViewCube = !this.uiPrefs.showViewCube;
+      this._saveUiPrefs();
+      this._applyUiPrefs();
+      this._toast(this.uiPrefs.showViewCube ? 'ViewCube ON' : 'ViewCube hidden');
+    });
+    const orbitSpeedSlider = document.getElementById('setOrbitSpeed');
+    orbitSpeedSlider?.addEventListener('input', () => {
+      this.uiPrefs.orbitSpeed = clamp(parseFloat(orbitSpeedSlider.value) || 1.0, 0.5, 2.0);
+      const v = document.getElementById('setOrbitSpeedVal');
+      if (v) v.textContent = `${this.uiPrefs.orbitSpeed.toFixed(1)}×`;
+      this._saveUiPrefs();
+    });
+    document.getElementById('setInvertY')?.addEventListener('click', () => {
+      this.uiPrefs.invertOrbitY = !this.uiPrefs.invertOrbitY;
+      this._saveUiPrefs();
+      this._applyUiPrefs();
+      this._toast(this.uiPrefs.invertOrbitY ? 'Inverted Orbit Y ON' : 'Standard Orbit Y');
+    });
+    document.getElementById('setBrushCursor')?.addEventListener('click', () => {
+      this.uiPrefs.showBrushCursor = !this.uiPrefs.showBrushCursor;
+      this._saveUiPrefs();
+      this._applyUiPrefs();
+      this._toast(this.uiPrefs.showBrushCursor ? 'Brush ring ON' : 'Brush ring hidden');
+    });
+    document.getElementById('setSnapToggle')?.addEventListener('click', () => {
+      this.uiPrefs.snap = !this.uiPrefs.snap;
+      this._saveUiPrefs();
+      this._applyUiPrefs();
+      this._updateModeBanner();
+      this._toast(this.snap ? 'Magnetic snap ON' : 'Magnetic snap OFF');
+    });
+    document.getElementById('setRightHandRail')?.addEventListener('click', () => {
+      this.uiPrefs.rightHandRail = !this.uiPrefs.rightHandRail;
+      this._saveUiPrefs();
+      this._applyUiPrefs();
+      this._toast(this.uiPrefs.rightHandRail ? 'Poly rail moved to right' : 'Poly rail on left');
+    });
+    document.querySelectorAll('#renderQualSeg [data-qual]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        this.uiPrefs.renderQuality = btn.dataset.qual;
+        this._saveUiPrefs();
+        this._applyUiPrefs();
+        const labels = { battery: 'Battery saver quality', auto: 'Balanced quality', sharp: 'Max Retina sharpness' };
+        this._toast(labels[this.uiPrefs.renderQuality] || 'Quality updated');
+      });
+    });
+    document.querySelectorAll('#defaultClayResSeg [data-clayres]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        this.uiPrefs.defaultClayRes = Number(btn.dataset.clayres) === 128 ? 128 : 96;
+        this._saveUiPrefs();
+        this._applyUiPrefs();
+        this._toast(`New clay grid: ${this.uiPrefs.defaultClayRes}³`);
+      });
+    });
+    document.getElementById('setShowStats')?.addEventListener('click', () => {
+      this.uiPrefs.showStats = !this.uiPrefs.showStats;
+      this._saveUiPrefs();
+      this._applyUiPrefs();
     });
     document.querySelectorAll('#dockModeSeg [data-dockmode]').forEach(btn => {
       btn.addEventListener('click', () => {
         this.uiPrefs.dockMode = btn.dataset.dockmode === 'classic' ? 'classic' : 'compact';
         this._saveUiPrefs();
         this._applyUiPrefs();
-        this._toast(this.uiPrefs.dockMode === 'classic' ? 'Classic Full Dock enabled' : 'Compact 4-Mode enabled');
-      });
-    });
-    document.querySelectorAll('#uiThemeSeg [data-uitheme]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        this.uiPrefs.uiTheme = btn.dataset.uitheme === 'light' ? 'light' : 'dark';
-        this._saveUiPrefs();
-        this._applyUiPrefs();
-        this._toast(this.uiPrefs.uiTheme === 'light' ? 'Studio Mist glass' : 'Smoked Quartz glass');
+        this._toast(this.uiPrefs.dockMode === 'classic' ? 'Classic Dock enabled' : 'Compact 4-Mode enabled');
       });
     });
     document.querySelectorAll('#uiLabelsSeg [data-uilabels]').forEach(btn => {
@@ -1590,8 +1740,43 @@ class LoamApp {
         this.uiPrefs.railLabels = btn.dataset.uilabels === '1';
         this._saveUiPrefs();
         this._applyUiPrefs();
-        this._toast(this.uiPrefs.railLabels ? 'Left rail labels ON' : 'Left rail icons only');
+        this._toast(this.uiPrefs.railLabels ? 'Poly rail labels ON' : 'Poly rail icons only');
       });
+    });
+    document.getElementById('setShowHints')?.addEventListener('click', () => {
+      this.uiPrefs.showHints = !this.uiPrefs.showHints;
+      this._saveUiPrefs();
+      this._applyUiPrefs();
+      this._toast(this.uiPrefs.showHints ? 'Tool hints ON' : 'Tool hints OFF');
+    });
+    document.getElementById('resetSettingsBtn')?.addEventListener('click', () => {
+      this.uiPrefs = { ...DEFAULT_UI_PREFS };
+      this._saveUiPrefs();
+      this._applyUiPrefs();
+      this._applyShadingPref(true);
+      this._toast('Settings restored to defaults');
+    });
+    let clearConfirmTimer = null;
+    const clearSaveBtn = document.getElementById('clearAutosaveBtn');
+    clearSaveBtn?.addEventListener('click', () => {
+      if (clearSaveBtn.dataset.armed === '1') {
+        clearTimeout(clearConfirmTimer);
+        clearSaveBtn.dataset.armed = '';
+        clearSaveBtn.textContent = 'Clear Autosave';
+        try { localStorage.removeItem(STORAGE_KEY); } catch {}
+        this.projectsStore = { activeKey: 'mascot', projects: {} };
+        this.switchProject(this.currentProjectKey || 'mascot', false);
+        this._closePopovers();
+        this._toast('Cleared local autosave');
+      } else {
+        clearSaveBtn.dataset.armed = '1';
+        clearSaveBtn.textContent = 'Tap again to clear';
+        clearTimeout(clearConfirmTimer);
+        clearConfirmTimer = setTimeout(() => {
+          clearSaveBtn.dataset.armed = '';
+          clearSaveBtn.textContent = 'Clear Autosave';
+        }, 3500);
+      }
     });
 
     // On-Demand Poly Operations Popover (⋯) + Fleeting Left-Rail Whisper Labels
@@ -1631,27 +1816,6 @@ class LoamApp {
       });
     });
 
-    const shadeConfigs = [
-      { label: 'View: Color', mode: 0, bricks: false, toast: 'Studio Color view' },
-      { label: 'View: Clay', mode: 1, bricks: false, toast: 'Sculpt Clay view' },
-      { label: 'View: Grid', mode: 0, bricks: true, toast: 'Sparse voxel grid view' },
-      { label: 'View: Norm', mode: 2, bricks: false, toast: 'Surface Normals view' }
-    ];
-    let shadeIdx = 0;
-    const shadeBtn = document.getElementById('shadeBtn');
-    shadeBtn.addEventListener('click', () => {
-      shadeIdx = (shadeIdx + 1) % shadeConfigs.length;
-      const cfg = shadeConfigs[shadeIdx];
-      this.renderer.shadingMode = cfg.mode;
-      this.renderer.showBricks = cfg.bricks;
-      if (cfg.bricks) this._rebuildScene(CRISP_VOXEL, true);
-      else this._rebuildScene(CRISP_VOXEL, false);
-      this.renderer.markDirty();
-      shadeBtn.textContent = cfg.label;
-      shadeBtn.classList.toggle('active', shadeIdx !== 0);
-      this._toast(cfg.toast);
-    });
-
     // Interactive 3D View Cube: tap any face/edge/corner to glide cleanly, drag to orbit from ANY tool!
     this.viewCube = new ViewCube(document.getElementById('viewCube'), {
       onSnapDirection: (dir, label) => {
@@ -1662,8 +1826,10 @@ class LoamApp {
       },
       onOrbitDrag: (dx, dy) => {
         this.camAnim = null;
-        this.camera.yaw -= dx * 0.015;
-        this.camera.pitch = clamp(this.camera.pitch + dy * 0.015, -1.45, 1.48);
+        const spd = this.uiPrefs?.orbitSpeed || 1.0;
+        const yDir = this.uiPrefs?.invertOrbitY ? -1 : 1;
+        this.camera.yaw -= dx * 0.015 * spd;
+        this.camera.pitch = clamp(this.camera.pitch + dy * 0.015 * spd * yDir, -1.45, 1.48);
         this._updateCameraEye();
       },
       onReset: () => {
@@ -1743,11 +1909,12 @@ class LoamApp {
         document.querySelectorAll('#axisGroup .ctx-btn').forEach(b => b.classList.toggle('active', b === btn));
       });
     });
-    document.getElementById('snapBtn').addEventListener('click', e => {
-      this.snap = !this.snap;
-      e.currentTarget.classList.toggle('active', this.snap);
+    document.getElementById('snapBtn').addEventListener('click', () => {
+      this.uiPrefs.snap = !this.snap;
+      this._saveUiPrefs();
+      this._applyUiPrefs();
       this._updateModeBanner();
-      this._toast(this.snap ? 'Smart alignment guides ON' : 'Free drag (guides OFF)');
+      this._toast(this.snap ? 'Magnetic snap ON' : 'Free drag (snap OFF)');
     });
     document.getElementById('floorBtn').addEventListener('click', () => {
       if (this.tool === 'scale') {
@@ -2198,7 +2365,6 @@ class LoamApp {
         for (const s of list) { s.op = btn.dataset.op; dirty.add(s.id); }
         this._rebuildScene(CRISP_VOXEL, isTrim, dirty);
         this._syncInspector();
-        this._updateGuideBanner();
         this._persistCurrentProject();
       });
     });
@@ -2225,7 +2391,6 @@ class LoamApp {
       for (const s of list) { s.flat = target; dirty.add(s.id); }
       this._rebuildScene(CRISP_VOXEL, false, dirty);
       this._syncInspector();
-      this._markGuide('styled');
       this._persistCurrentProject();
       this._toast(target ? 'Flat faceted shading ON' : 'Smooth shading ON');
     });
@@ -2252,7 +2417,7 @@ class LoamApp {
       });
     });
 
-    const bindSlider = (id, applyFn, formatFn, valId, guideFlag = null) => {
+    const bindSlider = (id, applyFn, formatFn, valId) => {
       const el = document.getElementById(id);
       let pushed = false;
       el.addEventListener('pointerdown', () => { pushed = false; });
@@ -2266,13 +2431,12 @@ class LoamApp {
         document.getElementById(valId).textContent = formatFn(raw);
         this._rebuildScene(this._previewVoxelSize(), false, dirty);
         this._scheduleCrispRefine();
-        if (guideFlag) this._markGuide(guideFlag);
       });
     };
 
     const fmtMmZero = (v, zeroLbl) => v <= 0.004 ? zeroLbl : `${Math.round(v * 50 * 10) / 10} mm`;
     bindSlider('blendSlider', (s, v) => { s.blend = v; }, v => fmtMmZero(v, 'Crisp'), 'blendVal');
-    bindSlider('roundSlider', (s, v) => { s.round = v; }, v => fmtMmZero(v, 'Sharp'), 'roundVal', 'styled');
+    bindSlider('roundSlider', (s, v) => { s.round = v; }, v => fmtMmZero(v, 'Sharp'), 'roundVal');
     bindSlider('hollowSlider', (s, v) => { s.hollow = v; }, v => fmtMmZero(v, 'Solid'), 'hollowVal');
     bindSlider('repeatSlider', (s, v) => {
       s.repeat = Math.round(v);
@@ -2526,8 +2690,8 @@ class LoamApp {
       if (k === 'escape') {
         if (this.editingPathId) { this._exitPathEdit(false); return; }
         this._closePanels();
+        this._closePopovers();
         document.getElementById('exportModal').classList.add('hidden');
-        document.getElementById('helpModal').classList.add('hidden');
         document.getElementById('textModal').classList.add('hidden');
         if (this.tool !== 'orbit') this.setTool('orbit');
       } else if (k === 'delete' || k === 'backspace') {
@@ -2678,7 +2842,6 @@ class LoamApp {
       }, this._existingIdSet());
       this.shapes.push(shape);
       this.setTool('move');
-      if (ctx.op === 'cut') this._markGuide('holed');
     }
 
     document.getElementById('textModal').classList.add('hidden');
@@ -2867,7 +3030,6 @@ class LoamApp {
         }, this._existingIdSet());
         this.shapes.push(shape);
         this.setTool('move');
-        if (defaultOp === 'cut') this._markGuide('holed');
       }
       this.setSingleSelection(shape.id);
       this._rebuildScene(CRISP_VOXEL, shape.op === 'intersect', new Set([shape.id]));
@@ -2909,7 +3071,6 @@ class LoamApp {
         }, this._existingIdSet());
         this.shapes.push(shape);
         this.setTool('move');
-        if (defaultOp === 'cut') this._markGuide('holed');
       }
       this.setSingleSelection(shape.id);
       this._rebuildScene(CRISP_VOXEL, shape.op === 'intersect', new Set([shape.id]));
@@ -2983,7 +3144,6 @@ class LoamApp {
     }
     this._rebuildScene(CRISP_VOXEL, false, dirty);
     this._syncInspector();
-    this._markGuide('styled');
     this._persistCurrentProject();
   }
 
@@ -2996,9 +3156,7 @@ class LoamApp {
     // Smart concentric placement: carving onto a selected solid drops DEAD-CENTER in X & Z!
     let basePos;
     if (sel) {
-      if (op === 'cut' && this.guideActive) {
-        basePos = [sel.pos[0] - 0.38, sel.pos[1], sel.pos[2]];
-      } else if (op === 'cut' && selIsSolid) {
+      if (op === 'cut' && selIsSolid) {
         basePos = [sel.pos[0], sel.pos[1] + 0.12, sel.pos[2]];
       } else {
         basePos = [sel.pos[0], sel.pos[1] + 0.16, sel.pos[2]];
@@ -3017,11 +3175,6 @@ class LoamApp {
       hollow = 0.04; // exact 2.0 mm wall thickness!
       name = 'Hollow Shell';
       scale = [0.42, 0.44, 0.42];
-    } else if (op === 'cut' && this.guideActive) {
-      // Helpful default through-hole cylinder when carving in Key Tag guide
-      realType = 'cylinder';
-      name = 'Key Hole';
-      scale = [0.11, 0.24, 0.11];
     } else {
       const names = { sphere: 'Ball', roundbox: 'Block', cylinder: 'Cylinder', capsule: 'Pill', torus: 'Ring', cone: 'Cone' };
       name = `${op === 'cut' ? 'Carve ' : ''}${names[type] || 'Form'}`;
@@ -3054,7 +3207,6 @@ class LoamApp {
     this.setSingleSelection(shape.id);
     this._rebuildScene(CRISP_VOXEL, false, new Set([shape.id]));
     this.setTool('move');
-    if (op === 'cut') this._markGuide('holed');
     this._persistCurrentProject();
     this._toast(`Added ${shape.name}`);
   }
@@ -3119,7 +3271,6 @@ class LoamApp {
     this._rebuildScene(CRISP_VOXEL, false, dirty);
     this._syncInspector();
     this._updateModeBanner();
-    this._updateGuideBanner();
     this._persistCurrentProject();
     this._toast(targetOp === 'cut' ? 'Switched to Carve (hole)' : 'Switched to Solid');
   }
@@ -3194,7 +3345,6 @@ class LoamApp {
     for (const s of list) { s.color = hex; dirty.add(s.id); }
     this._rebuildScene(CRISP_VOXEL, false, dirty);
     this._syncInspector();
-    this._markGuide('styled');
     this._persistCurrentProject();
   }
 
@@ -3283,6 +3433,7 @@ class LoamApp {
       document.querySelectorAll('.swatch').forEach(sw => {
         sw.classList.toggle('active', sw.dataset.color.toLowerCase() === sel.color.toLowerCase());
       });
+      document.querySelectorAll('#inspectorDrawer input[type="range"]').forEach(el => this._syncRangeFill(el));
     }
 
     const listEl = document.getElementById('partsList');
@@ -3701,8 +3852,10 @@ class LoamApp {
         const curDy = e.clientY - this.gesture.startY;
         const effDx = this.gesture.orbitLock === 'v' ? 0 : curDx;
         const effDy = this.gesture.orbitLock === 'h' ? 0 : curDy;
-        this.camera.yaw = this.gesture.startYaw - effDx * 0.0085;
-        this.camera.pitch = clamp(this.gesture.startPitch + effDy * 0.0075, -1.42, 1.48);
+        const spd = this.uiPrefs?.orbitSpeed || 1.0;
+        const yDir = this.uiPrefs?.invertOrbitY ? -1 : 1;
+        this.camera.yaw = this.gesture.startYaw - effDx * 0.0085 * spd;
+        this.camera.pitch = clamp(this.gesture.startPitch + effDy * 0.0075 * spd * yDir, -1.42, 1.48);
         this._updateCameraEye();
         return;
       }
@@ -3871,7 +4024,6 @@ class LoamApp {
         const dims = this._shapeDimsMm(p).map(v => Math.round(v));
         const tag = effectiveAxis !== 'free' ? `${effectiveAxis.toUpperCase()} · ` : '';
         this._updateCoordPill(`${tag}${Math.round(factor * 100)}%  (${dims[0]}×${dims[1]}×${dims[2]} mm)`, true);
-        this._markGuide('styled');
       } else if (this.gesture.kind === 'rotate') {
         const effectiveAxis = this.gesture.gizmoAxis || this.axis;
         let drx = 0, dry = 0, drz = 0;
@@ -4289,7 +4441,6 @@ class LoamApp {
     this.shapes.push(shape);
     this.setSingleSelection(shape.id);
     this._rebuildScene(CRISP_VOXEL, false, new Set([shape.id]));
-    this._markGuide('styled');
     this._persistCurrentProject();
     this._toast(`Added editable ${shape.name} (tap Path to tweak)`);
   }
@@ -5832,10 +5983,14 @@ class LoamApp {
   }
 
   // ---------- Volumetric Clay Sculpting Mode ----------
+  _defaultClayRes() {
+    return this.uiPrefs?.defaultClayRes === 128 ? HIRES_CLAY_RES : DEFAULT_CLAY_RES;
+  }
+
   _addClayBall() {
     this._pushUndo();
     const existingIds = this._existingIdSet();
-    const vol = createClayBallVolume(0.52, DEFAULT_CLAY_RES);
+    const vol = createClayBallVolume(0.52, this._defaultClayRes());
     registerClayVolume(vol);
     saveClayToIDB(vol);
 
@@ -5880,7 +6035,7 @@ class LoamApp {
 
     this._pushUndo();
     const t0 = performance.now();
-    const { vol, center } = bakeShapesToClayVolume(compiled, evalSceneDist, DEFAULT_CLAY_RES, 0.34);
+    const { vol, center } = bakeShapesToClayVolume(compiled, evalSceneDist, this._defaultClayRes(), 0.34);
     registerClayVolume(vol);
     saveClayToIDB(vol);
 
@@ -5989,7 +6144,7 @@ class LoamApp {
 
     this._pushUndo();
     const compiled = [compileShape(targetShape)];
-    const { vol, center } = bakeShapesToClayVolume(compiled, evalSceneDist, DEFAULT_CLAY_RES, 0.34);
+    const { vol, center } = bakeShapesToClayVolume(compiled, evalSceneDist, this._defaultClayRes(), 0.34);
     registerClayVolume(vol);
     saveClayToIDB(vol);
 
@@ -6455,7 +6610,6 @@ class LoamApp {
       app: 'LOAM 3D',
       version: 2,
       projectKey: this.currentProjectKey,
-      guideFlags: { ...this.guideFlags, saved: this.guideActive || this.guideFlags.saved },
       camera: { yaw: this.camera.yaw, pitch: this.camera.pitch, dist: this.camera.dist, target: this.camera.target },
       shapes: shapesForFile
     }, null, 2);
@@ -6469,7 +6623,6 @@ class LoamApp {
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
     document.getElementById('exportStatus').textContent = `Saved editable project ${a.download}`;
-    this._markGuide('saved');
   }
 
   async _loadProjectFile(file) {
@@ -6593,7 +6746,6 @@ class LoamApp {
         ? ` (−${Math.round((1 - triCount / sourceTriCount) * 100)}%)` : '';
       status.textContent =
         `Saved ${filename} · ${badge} · ${topo.widthMm}×${topo.depthMm}×${topo.heightMm} mm · ${triCount.toLocaleString()} tris${savedPct} · ${kb} KB (${ms}ms)`;
-      this._markGuide('exported');
     } catch (err) {
       if (this.currentProjectKey === projectKey) status.textContent = `Export failed: ${err.message}`;
     } finally {
@@ -6636,7 +6788,9 @@ class LoamApp {
   }
 
   _handleResize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.75);
+    const qual = this.uiPrefs?.renderQuality || 'auto';
+    const dprCap = qual === 'battery' ? 1.15 : (qual === 'sharp' ? 2.5 : 1.75);
+    const dpr = Math.min(window.devicePixelRatio || 1, dprCap);
     this.renderer.resize(window.innerWidth, window.innerHeight, dpr);
   }
 
@@ -6705,7 +6859,7 @@ class LoamApp {
         this.tubeMirror,
         this.activeGuides,
         gizmo,
-        this.tool === 'sculpt' ? this.sculptCursor : null,
+        (this.tool === 'sculpt' && this.uiPrefs?.showBrushCursor !== false) ? this.sculptCursor : null,
         polyOverlay,
         isInteracting
       );

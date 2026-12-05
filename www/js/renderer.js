@@ -169,28 +169,28 @@ void main() {
 const BG_FS = `#version 300 es
 precision highp float;
 in vec2 vUv;
-uniform int uLightTheme;
+uniform int uBgMode;
 out vec4 fragColor;
 void main() {
-  vec2 d = (vUv - vec2(0.5, 0.54)) * vec2(1.05, 1.32);
+  vec2 d = (vUv - vec2(0.5, 0.54)) * vec2(1.04, 1.30);
   float vig = clamp(dot(d, d), 0.0, 1.0);
-  if (uLightTheme == 1) {
-    // Studio Mist — luminous platinum daylight cyclorama for Light Liquid Glass
-    vec3 center = vec3(0.955, 0.967, 0.985);
-    vec3 edge = vec3(0.812, 0.843, 0.896);
+  if (uBgMode == 2) {
+    // Paper — neutral daylight seamless studio cyclorama (zero blue cast)
+    vec3 center = vec3(0.946, 0.939, 0.925);
+    vec3 edge = vec3(0.836, 0.826, 0.808);
     vec3 col = mix(center, edge, smoothstep(0.0, 0.96, vig));
-    float haloL = exp(-dot((vUv - vec2(0.10, 0.48)) * vec2(2.4, 1.7), (vUv - vec2(0.10, 0.48)) * vec2(2.4, 1.7)));
-    float haloR = exp(-dot((vUv - vec2(0.88, 0.16)) * vec2(2.2, 2.2), (vUv - vec2(0.88, 0.16)) * vec2(2.2, 2.2)));
-    col += vec3(0.025, 0.032, 0.045) * (haloL * 0.55 + haloR * 0.45);
+    fragColor = vec4(col, 1.0);
+  } else if (uBgMode == 1) {
+    // Stone — calibrated neutral mid-grey sculptor's turntable backdrop
+    vec3 center = vec3(0.320, 0.313, 0.303);
+    vec3 edge = vec3(0.172, 0.168, 0.162);
+    vec3 col = mix(center, edge, smoothstep(0.0, 0.94, vig));
     fragColor = vec4(col, 1.0);
   } else {
-    // Smoked Quartz — cool obsidian-slate cyclorama with subtle optical edge halos
-    vec3 center = vec3(0.132, 0.150, 0.194);
-    vec3 edge = vec3(0.045, 0.052, 0.072);
+    // Carbon — true achromatic neutral studio dark backdrop (zero blue tint)
+    vec3 center = vec3(0.122, 0.121, 0.120);
+    vec3 edge = vec3(0.056, 0.056, 0.057);
     vec3 col = mix(center, edge, smoothstep(0.0, 0.92, vig));
-    float haloL = exp(-dot((vUv - vec2(0.08, 0.50)) * vec2(2.6, 1.8), (vUv - vec2(0.08, 0.50)) * vec2(2.6, 1.8)));
-    float haloTR = exp(-dot((vUv - vec2(0.90, 0.88)) * vec2(2.5, 2.2), (vUv - vec2(0.90, 0.88)) * vec2(2.5, 2.2)));
-    col += vec3(0.036, 0.054, 0.088) * haloL * 0.65 + vec3(0.032, 0.046, 0.074) * haloTR * 0.50;
     fragColor = vec4(col, 1.0);
   }
 }
@@ -271,10 +271,12 @@ export class StudioRenderer {
 
     this.bgProg = linkProgram(gl, BG_VS, BG_FS);
     this.bgLoc = {
-      uLightTheme: gl.getUniformLocation(this.bgProg, 'uLightTheme')
+      uBgMode: gl.getUniformLocation(this.bgProg, 'uBgMode')
     };
     this.bgVao = gl.createVertexArray();
+    this.bgMode = 0; // 0 = carbon, 1 = stone, 2 = paper
     this.lightTheme = false;
+    this.showGrid = true;
 
     this.lineProg = linkProgram(gl, LINE_VS, LINE_FS);
     this.lineLoc = {
@@ -346,11 +348,23 @@ export class StudioRenderer {
     this._sceneVersion++;
   }
 
-  setLightTheme(isLight) {
-    const next = !!isLight;
-    if (this.lightTheme === next) return;
-    this.lightTheme = next;
+  setTheme(theme) {
+    const next = theme === 'paper' ? 2 : (theme === 'stone' ? 1 : 0);
+    if (this.bgMode === next) return;
+    this.bgMode = next;
+    this.lightTheme = next === 2;
     this._initGrid();
+    this._sceneVersion++;
+  }
+
+  setLightTheme(isLight) {
+    this.setTheme(isLight ? 'paper' : 'carbon');
+  }
+
+  setShowGrid(show) {
+    const next = !!show;
+    if (this.showGrid === next) return;
+    this.showGrid = next;
     this._sceneVersion++;
   }
 
@@ -372,7 +386,7 @@ export class StudioRenderer {
     const verts = [];
     const extent = 6;
     const step = 0.25;
-    const light = !!this.lightTheme;
+    const mode = this.bgMode || 0;
     const pushLine = (x1, y1, z1, x2, y2, z2, r, g, b, a) => {
       verts.push(x1, y1, z1, r, g, b, a, x2, y2, z2, r, g, b, a);
     };
@@ -381,23 +395,30 @@ export class StudioRenderer {
       const p = i * step;
       const major = Math.abs(i % 4) === 0;
       if (i === 0) {
-        if (light) {
-          pushLine(-extent, 0, 0, extent, 0, 0, 0.78, 0.25, 0.22, 0.55); // X axis
-          pushLine(0, 0, -extent, 0, 0, extent, 0.18, 0.48, 0.84, 0.55); // Z axis
+        if (mode === 2) {
+          pushLine(-extent, 0, 0, extent, 0, 0, 0.72, 0.30, 0.26, 0.42); // X axis
+          pushLine(0, 0, -extent, 0, 0, extent, 0.34, 0.46, 0.38, 0.38); // Z axis
+        } else if (mode === 1) {
+          pushLine(-extent, 0, 0, extent, 0, 0, 0.74, 0.36, 0.32, 0.46); // X axis
+          pushLine(0, 0, -extent, 0, 0, extent, 0.40, 0.56, 0.46, 0.40); // Z axis
         } else {
-          pushLine(-extent, 0, 0, extent, 0, 0, 0.80, 0.32, 0.28, 0.68); // X axis
-          pushLine(0, 0, -extent, 0, 0, extent, 0.30, 0.58, 0.88, 0.68); // Z axis
+          pushLine(-extent, 0, 0, extent, 0, 0, 0.72, 0.34, 0.30, 0.44); // X axis
+          pushLine(0, 0, -extent, 0, 0, extent, 0.42, 0.54, 0.46, 0.38); // Z axis
         }
       } else {
-        if (light) {
+        if (mode === 2) {
+          const a = major ? 0.16 : 0.07;
+          pushLine(p, 0, -extent, p, 0, extent, 0.22, 0.21, 0.19, a);
+          pushLine(-extent, 0, p, extent, 0, p, 0.22, 0.21, 0.19, a);
+        } else if (mode === 1) {
           const a = major ? 0.18 : 0.08;
-          pushLine(p, 0, -extent, p, 0, extent, 0.18, 0.24, 0.34, a);
-          pushLine(-extent, 0, p, extent, 0, p, 0.18, 0.24, 0.34, a);
+          pushLine(p, 0, -extent, p, 0, extent, 0.10, 0.098, 0.094, a);
+          pushLine(-extent, 0, p, extent, 0, p, 0.10, 0.098, 0.094, a);
         } else {
-          const a = major ? 0.20 : 0.08;
-          const c = major ? 0.62 : 0.48;
-          pushLine(p, 0, -extent, p, 0, extent, c, c + 0.03, c + 0.09, a);
-          pushLine(-extent, 0, p, extent, 0, p, c, c + 0.03, c + 0.09, a);
+          const a = major ? 0.16 : 0.065;
+          const c = major ? 0.56 : 0.44;
+          pushLine(p, 0, -extent, p, 0, extent, c, c, c, a);
+          pushLine(-extent, 0, p, extent, 0, p, c, c, c, a);
         }
       }
     }
@@ -779,7 +800,7 @@ export class StudioRenderer {
     }
     this._wasInteracting = !!isInteracting;
 
-    const frameHash = `${this._sceneVersion}|${this.lightTheme ? 1 : 0}|${this.canvas.width}x${this.canvas.height}|${camKey}|${this.shadingMode}|${this.showBricks ? 1 : 0}|${this.showSymmetry ? 1 : 0}|${this.sliceEnabled ? this.sliceY.toFixed(3) : 'off'}|${selKey}|${activeTubePts?.length || 0}:${mirrorPreview ? 1 : 0}|${dpKey}|${gKey}|${gizKey}|${scKey}|${peKey}`;
+    const frameHash = `${this._sceneVersion}|${this.bgMode}|${this.showGrid ? 1 : 0}|${this.canvas.width}x${this.canvas.height}|${camKey}|${this.shadingMode}|${this.showBricks ? 1 : 0}|${this.showSymmetry ? 1 : 0}|${this.sliceEnabled ? this.sliceY.toFixed(3) : 'off'}|${selKey}|${activeTubePts?.length || 0}:${mirrorPreview ? 1 : 0}|${dpKey}|${gKey}|${gizKey}|${scKey}|${peKey}`;
     if (frameHash === this._lastRenderHash) return false;
     this._lastRenderHash = frameHash;
     const aspect = this.canvas.width / Math.max(1, this.canvas.height);
@@ -795,19 +816,21 @@ export class StudioRenderer {
     const viewProj = mat4Multiply(proj, view);
     this.lastViewProj = viewProj;
 
-    if (this.lightTheme) {
-      gl.clearColor(0.84, 0.87, 0.91, 1.0);
+    if (this.bgMode === 2) {
+      gl.clearColor(0.836, 0.826, 0.808, 1.0);
+    } else if (this.bgMode === 1) {
+      gl.clearColor(0.172, 0.168, 0.162, 1.0);
     } else {
-      gl.clearColor(0.048, 0.055, 0.075, 1.0);
+      gl.clearColor(0.056, 0.056, 0.057, 1.0);
     }
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
-    // 0. Studio cyclorama backdrop gradient (Smoked Quartz dark or Studio Mist light)
+    // 0. Studio cyclorama backdrop gradient (Carbon dark, Stone mid-grey, or Paper daylight)
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.CULL_FACE);
     gl.disable(gl.BLEND);
     gl.useProgram(this.bgProg);
-    gl.uniform1i(this.bgLoc.uLightTheme, this.lightTheme ? 1 : 0);
+    gl.uniform1i(this.bgLoc.uBgMode, this.bgMode);
     gl.bindVertexArray(this.bgVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.bindVertexArray(null);
@@ -908,8 +931,10 @@ export class StudioRenderer {
     gl.uniformMatrix4fv(this.lineLoc.uViewProj, false, viewProj);
     gl.uniform1f(this.lineLoc.uFadeRadius, 5.5);
 
-    gl.bindVertexArray(this.gridVao);
-    gl.drawArrays(gl.LINES, 0, this.gridVertCount);
+    if (this.showGrid) {
+      gl.bindVertexArray(this.gridVao);
+      gl.drawArrays(gl.LINES, 0, this.gridVertCount);
+    }
 
     // Optional Low-Poly preview wireframe overlay
     if (this.previewMeshActive && this._previewWireLines && this._previewWireLines.length > 0) {
