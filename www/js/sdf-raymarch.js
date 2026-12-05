@@ -384,17 +384,8 @@ float distToText2D(int glyphOff, int glyphCnt, float strokeR, vec2 p) {
 #endif
 
 #if defined(HAS_CLAY)
-// C1-smooth far-air compression for cubic B-spline taps:
-// Exact identity for all solid & near-surface values (v <= lo), smoothly asymptotes to lo+span for +8h air
-// so narrow 3mm needles never vanish into B-spline air washout and never show hard-clamp shading creases!
-float softClayAir(float v, float lo, float span) {
-  if (v <= lo) return v;
-  float t = (v - lo) / span;
-  return lo + span * (t / (1.0 + t));
-}
-
-// Eight hardware trilinear samples evaluate the cubic B-spline (Ruijters / Sigg & Hadwiger).
-// The R16F texture stores the original air distances and compensated solid distances.
+// Eight hardware trilinear samples evaluate the exact linear C2 cubic B-spline (Ruijters / Sigg & Hadwiger).
+// Must stay strictly linear across hardware trilinear taps so integer voxel planes are exact C2 with zero grid creases.
 float sampleClayTricubic(sampler3D tex, vec3 sp, float halfE, float resF) {
   vec3 tc = clamp((sp / halfE) * 0.5 + 0.5, 0.0, 1.0) * (resF - 1.0);
   vec3 i = floor(tc);
@@ -414,17 +405,14 @@ float sampleClayTricubic(sampler3D tex, vec3 sp, float halfE, float resF) {
   vec3 h0 = (i - 0.5 + (w1 / g0)) * invRes;
   vec3 h1 = (i + 1.5 + (w3 / g1)) * invRes;
 
-  float ch = (2.0 * halfE) / max(resF - 1.0, 1.0);
-  float airLo = ch * 0.85;
-  float airSpan = ch * 1.15;
-  float c000 = softClayAir(texture(tex, vec3(h0.x, h0.y, h0.z)).r, airLo, airSpan);
-  float c100 = softClayAir(texture(tex, vec3(h1.x, h0.y, h0.z)).r, airLo, airSpan);
-  float c010 = softClayAir(texture(tex, vec3(h0.x, h1.y, h0.z)).r, airLo, airSpan);
-  float c110 = softClayAir(texture(tex, vec3(h1.x, h1.y, h0.z)).r, airLo, airSpan);
-  float c001 = softClayAir(texture(tex, vec3(h0.x, h0.y, h1.z)).r, airLo, airSpan);
-  float c101 = softClayAir(texture(tex, vec3(h1.x, h0.y, h1.z)).r, airLo, airSpan);
-  float c011 = softClayAir(texture(tex, vec3(h0.x, h1.y, h1.z)).r, airLo, airSpan);
-  float c111 = softClayAir(texture(tex, vec3(h1.x, h1.y, h1.z)).r, airLo, airSpan);
+  float c000 = texture(tex, vec3(h0.x, h0.y, h0.z)).r;
+  float c100 = texture(tex, vec3(h1.x, h0.y, h0.z)).r;
+  float c010 = texture(tex, vec3(h0.x, h1.y, h0.z)).r;
+  float c110 = texture(tex, vec3(h1.x, h1.y, h0.z)).r;
+  float c001 = texture(tex, vec3(h0.x, h0.y, h1.z)).r;
+  float c101 = texture(tex, vec3(h1.x, h0.y, h1.z)).r;
+  float c011 = texture(tex, vec3(h0.x, h1.y, h1.z)).r;
+  float c111 = texture(tex, vec3(h1.x, h1.y, h1.z)).r;
 
   float c00 = mix(c000, c100, g1.x);
   float c10 = mix(c010, c110, g1.x);
@@ -1113,6 +1101,13 @@ void main() {
           vec3 qFull = abs(pAo) - vec3(halfE);
           float fullD = length(max(qFull, 0.0));
           float vd = texture(uClayTex0, pAo * uvScale + vec3(0.5)).r;
+          // Invert per-texel far-air compression so AO reads true Euclidean distance in open air
+          float aoLo = cellH * 1.40;
+          float aoSpan = cellH * 1.80;
+          if (vd > aoLo) {
+            float u = min(0.92, (vd - aoLo) / aoSpan);
+            vd = aoLo + aoSpan * (u / (1.0 - u));
+          }
           float dWorld = (fullD > 0.0 ? (fullD + max(vd, 0.0)) : vd) * minSc;
           occ += max(0.0, aoH - dWorld) * aoScaF;
           aoScaF *= 0.65;
@@ -1471,6 +1466,12 @@ export class SdfRaymarcher {
     const buf = this._clayUploadBuf;
     const hStep = vol.voxelStep || ((2.0 * vol.half[0]) / Math.max(1, N - 1));
     const maxComp = -hStep * 0.42;
+    // Per-texel C1 far-air compression BEFORE hardware trilinear/tricubic filtering:
+    // Exact identity for all solid & near-surface air (<= 1.4*h), smoothly compresses +8*h air to ~2.8*h
+    // so sampleClayTricubic stays strictly linear C2 (zero grid-plane slashes!) while eliminating
+    // +8*h cliff waves and B-spline washout on narrow 3mm-4mm pulled horns!
+    const airLo = hStep * 1.40;
+    const airSpan = hStep * 1.80;
     let firstX = N, firstY = N, firstZ = N;
     let lastX = -1, lastY = -1, lastZ = -1;
     const k = 1.0 / 6.0;
@@ -1489,7 +1490,12 @@ export class SdfRaymarcher {
           // A wholly nonnegative cubic stencil must not produce a negative value,
           // even on a flattened patch left by a Grab.
           if (c >= 0) {
-            buf[o++] = c;
+            if (c > airLo) {
+              const t = (c - airLo) / airSpan;
+              buf[o++] = airLo + airSpan * (t / (1.0 + t));
+            } else {
+              buf[o++] = c;
+            }
             continue;
           }
           firstX = Math.min(firstX, x); lastX = Math.max(lastX, x);

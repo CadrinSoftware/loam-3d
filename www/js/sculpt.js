@@ -1051,7 +1051,7 @@ function applyBrushDabSingle(vol, brush, center, gradient, R, strength, opts, sc
   const data = vol.data;
 
   const [nx, ny, nz] = gradient;
-  const depthCut = R * 1.15 * fieldUnits;
+  const depthCut = Math.max(R * 1.15, h * 3.5) * fieldUnits;
 
   const alpha = (opts && opts.alpha && (brush === 'build' || brush === 'carve' || brush === 'crease')) ? opts.alpha : null;
   if (alpha) {
@@ -1134,13 +1134,15 @@ function applyBrushDabSingle(vol, brush, center, gradient, R, strength, opts, sc
 
         let next = cur;
         if (brush === 'build') {
-          if (cur < depthCut) {
-            next = cur - strPow * effDepth * 0.17 * w;
-          }
+          // Since brush center lies on the clay surface (d ~= 0), true SDF inside r < R cannot exceed r:
+          // smoothly re-distance stale pre-build air instead of hitting a hard depthCut brick wall on small sizes!
+          const rDist = Math.sqrt(r2) * fieldUnits;
+          const effCur = cur > rDist ? cur + (rDist - cur) * Math.min(1.0, strPow * 1.4 * q) : cur;
+          next = effCur - strPow * effDepth * 0.17 * w;
         } else if (brush === 'carve') {
-          if (cur > -depthCut) {
-            next = cur + strPow * effDepth * 0.19 * w;
-          }
+          const rDist = Math.sqrt(r2) * fieldUnits;
+          const effCur = cur < -rDist ? cur + (-rDist - cur) * Math.min(1.0, strPow * 1.4 * q) : cur;
+          next = effCur + strPow * effDepth * 0.19 * w;
         } else if (brush === 'flatten') {
           const planeD = dx * nx + planeYZ;
           const alphaF = Math.min(0.72, strPow * 0.54 * w);

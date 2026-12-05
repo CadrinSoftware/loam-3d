@@ -2298,4 +2298,44 @@ test('54. Smallest-size Grab stays continuous across long pulls and survives liv
   }
 });
 
+test('55. Small-size Build extends far beyond 1.15*R and small Carve tunnels deep without hitting an invisible wall', () => {
+  // 1) Small-size (3mm, R=0.06) Build repeatedly building straight out along +Z past 0.35 units (>5x the old 0.069 wall!)
+  const volB = createClayBallVolume(0.50, 96);
+  const R = 0.06;
+  let tipZ = 0.50;
+  for (let i = 0; i < 32; i++) {
+    applyBrushStroke(volB, 'build', [0, 0, tipZ], [0, 0, tipZ], [0, 0, 1], R, 1.0, false);
+    // Track actual solid tip along +Z
+    let z = tipZ;
+    while (z < volB.half[0] - volB.voxelStep * 3 && sampleClayLocal(volB, 0, 0, z) < 0) z += 0.004;
+    tipZ = z;
+  }
+  const builtOut = tipZ - 0.50;
+  assert.ok(builtOut > 0.32, `3mm Build must extend far past old 0.069 wall (builtOut=${builtOut.toFixed(3)})`);
+
+  // 2) Small-size (3mm, R=0.06) Carve tunneling straight inward along -Z past 0.28 units (>4x the old 0.069 wall!)
+  const volC = createClayBallVolume(0.50, 96);
+  let holeZ = 0.50;
+  for (let i = 0; i < 32; i++) {
+    applyBrushStroke(volC, 'carve', [0, 0, holeZ], [0, 0, holeZ], [0, 0, 1], R, 1.0, false);
+    let z = holeZ;
+    while (z > -0.40 && sampleClayLocal(volC, 0, 0, z) > 0) z -= 0.004;
+    holeZ = z;
+  }
+  const carvedIn = 0.50 - holeZ;
+  assert.ok(carvedIn > 0.26, `3mm Carve must tunnel deep past old 0.069 wall (carvedIn=${carvedIn.toFixed(3)})`);
+
+  // 3) Per-texel GPU packer preserves near-surface air exact (<=1.4*h) and smoothly compresses +8*h far air
+  const packer = Object.create(SdfRaymarcher.prototype);
+  packer._clayUploadBuf = new Float32Array(0);
+  const volP = createClayBallVolume(0.50, 32);
+  const h = volP.voxelStep, n = volP.res;
+  const idx = 15 * n * n + 15 * n + 15;
+  volP.data[idx] = 1.1 * h;
+  volP.data[idx + 1] = 8.0 * h;
+  const { buf } = packer._packClayR16FSubBox(volP, 15, 16, 15, 15, 15, 15);
+  assert.ok(Math.abs(buf[0] - 1.1 * h) < 1e-6, 'Near-surface air <=1.4*h must stay exact');
+  assert.ok(buf[1] > 2.5 * h && buf[1] < 3.1 * h, `Far +8*h air must compress smoothly to ~2.8*h (got ${(buf[1] / h).toFixed(2)}*h)`);
+});
+
 console.log(`\nAll ${passed} regression tests completed.`);
