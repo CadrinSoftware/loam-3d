@@ -2574,8 +2574,12 @@ class LoamApp {
     document.getElementById('exportOpenBtn').addEventListener('click', () => {
       this._closePopovers();
       const st = this.mesher.stats;
+      const visCount = this.shapes.filter(s => s.visible).length;
+      const summaryLead = st.totalTriangles > 0
+        ? `${st.totalTriangles.toLocaleString()} tris`
+        : `${visCount} ${visCount === 1 ? 'part' : 'parts'} · live GPU model`;
       document.getElementById('exportSummary').textContent =
-        `${st.totalTriangles.toLocaleString()} tris · exports rebuild fresh from your latest edits & verify printability.`;
+        `${summaryLead} · exports rebuild watertight & verify printability.`;
       document.getElementById('exportStatus').textContent = this.exportInProgress ? 'Preparing your download…' : '';
       this._renderCheckpoints();
       document.getElementById('exportModal').classList.remove('hidden');
